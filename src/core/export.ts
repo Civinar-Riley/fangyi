@@ -1,0 +1,108 @@
+import JSZip from 'jszip';
+import type { Archive, ExportOptions, Project } from './types';
+import { resolveValue } from './project';
+import { parseLanguage } from './archives';
+import { validateEntry } from './validation';
+
+// Minecraft release metadata: https://github.com/misode/mcmeta/tree/summary
+export const TARGETS = [
+  { label: '1.21 – 1.21.1', value: '1.21.1', format: 34 },
+  { label: '1.20.3 – 1.20.4', value: '1.20.4', format: 22 },
+] as const;
+
+export function defaultMetadata(description = '模组简体中文汉化', format = 34): Record<string, unknown> {
+  return { pack: { pack_format: format, description } };
+}
+
+export function validateMetadata(value: unknown): string[] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return ['pack.mcmeta 必须是 JSON 对象。'];
+  const pack = (value as Record<string, unknown>).pack;
+  if (!pack || typeof pack !== 'object' || Array.isArray(pack)) return ['pack.mcmeta 缺少 pack 对象。'];
+  const config = pack as Record<string, unknown>;
+  const issues = [];
+  if (!Number.isInteger(config.pack_format) || (config.pack_format as number) < 1) issues.push('pack.pack_format 必须是正整数。');
+  if (typeof config.description !== 'string' && (!config.description || typeof config.description !== 'object')) issues.push('pack.description 应为说明文字或文本组件。');
+  const supported = config.supported_formats;
+  if (supported !== undefined) {
+    const integer = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n > 0;
+    const valid = integer(supported)
+      || (Array.isArray(supported) && supported.length === 2 && supported.every(integer) && supported[0] <= supported[1])
+      || (!!supported && typeof supported === 'object' && !Array.isArray(supported)
+        && integer((supported as Record<string, unknown>).min_inclusive)
+        && integer((supported as Record<string, unknown>).max_inclusive)
+        && Number((supported as Record<string, unknown>).min_inclusive) <= Number((supported as Record<string, unknown>).max_inclusive));
+    if (!valid) issues.push('pack.supported_formats 应为格式号、两项递增数组或含 min_inclusive / max_inclusive 的范围。');
+  }
+  return issues;
+}
+
+export function metadataSupports(value: Record<string, unknown>, format: number): boolean {
+  const pack = value.pack as Record<string, unknown> | undefined;
+  if (!pack) return false;
+  const supported = pack.supported_formats;
+  if (typeof supported === 'number') return supported === format;
+  if (Array.isArray(supported)) return supported.length === 2 && supported[0] <= format && supported[1] >= format;
+  if (supported && typeof supported === 'object') {
+    const range = supported as Record<string, number>;
+    return range.min_inclusive <= format && range.max_inclusive >= format;
+  }
+  return pack.pack_format === format;
+}
+
+export function exportSummary(project: Project, base?: Archive) {
+  return project.entries.filter(entry => entry.selected && resolveValue(entry).origin !== 'missing').map(entry => {
+    const value = resolveValue(entry).value;
+    const previous = base?.languages[entry.namespace]?.zh_cn?.[entry.key];
+    return { namespace: entry.namespace, key: entry.key, value, action: previous === undefined ? '新增' : previous === value ? '保留' : '覆盖' };
+  });
+}
+
+export async function exportArchive(project: Project, options: ExportOptions, files: { mod?: Archive; pack?: Archive }): Promise<Uint8Array> {
+  if (options.mode !== 'jar') {
+    const errors = validateMetadata(options.metadata);
+    if (errors.length) throw new Error(errors.join('\n'));
+  }
+  const selected = project.entries.filter(entry => entry.selected && resolveValue(entry).origin !== 'missing');
+  if (!selected.length) throw new Error('请至少选择一条已有中文的条目。');
+  const broken = selected.filter(entry => validateEntry(entry).length);
+  if (broken.length) throw new Error(`选中条目有 ${broken.length} 项需要处理，请修正问题或取消选择后导出。首项：${broken[0].key}`);
+  const base = options.mode === 'jar' ? files.mod : options.mode === 'merge' ? files.pack : undefined;
+  if (options.mode === 'jar' && !base) throw new Error('需要重新选择原模组 JAR 才能改包；独立资源包不需要原包。');
+  if (options.mode === 'merge' && !base) throw new Error('需要重新选择原资源包 ZIP 才能合并。');
+  if (options.mode === 'jar' && base?.jarRestriction) throw new Error(base.jarRestriction);
+  if (base) {
+    for (const [path, entry] of Object.entries(base.zip.files)) {
+      const original = (entry as unknown as { unsafeOriginalName?: string }).unsafeOriginalName;
+      if (original && original !== path) throw new Error('原包包含被归档库重命名的非标准路径，无法完整保留结构，请导出独立资源包。');
+    }
+  }
+  // Reload independently so unchanged compressed entries can be reused without mutating the input.
+  const zip = base ? await JSZip.loadAsync(base.data) : new JSZip();
+  const byNamespace = new Map<string, Record<string, string>>();
+  for (const entry of selected) {
+    if (!byNamespace.has(entry.namespace)) {
+      const path = `assets/${entry.namespace}/lang/zh_cn.json`;
+      const existing = base?.zip.file(path);
+      // A malformed existing file cannot be reconstructed without dropping content.
+      const previous = existing ? parseLanguage(await existing.async('string'), path) : {};
+      byNamespace.set(entry.namespace, Object.assign(Object.create(null), previous));
+    }
+    byNamespace.get(entry.namespace)![entry.key] = resolveValue(entry).value;
+  }
+  // Old Chinese keys remain available even when no longer in the selected source.
+  if (options.mode === 'new') {
+    for (const entry of project.entries.filter(item => item.orphan)) {
+      const map = byNamespace.get(entry.namespace);
+      const value = resolveValue(entry);
+      if (map && value.origin !== 'missing' && !Object.hasOwn(map, entry.key)) map[entry.key] = value.value;
+    }
+  }
+  for (const [namespace, entries] of byNamespace) zip.file(`assets/${namespace}/lang/zh_cn.json`, JSON.stringify(entries, null, 2) + '\n');
+  if (options.mode !== 'jar') {
+    // Keep original config bytes when the user has not changed the metadata.
+    if (!base || JSON.stringify(base.metadata) !== JSON.stringify(options.metadata)) zip.file('pack.mcmeta', JSON.stringify(options.metadata, null, 2) + '\n');
+    if (options.icon === null) zip.remove('pack.png');
+    else if (options.icon) zip.file('pack.png', options.icon);
+  }
+  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 6 }, comment: (base?.zip as JSZip & { comment?: string } | undefined)?.comment });
+}

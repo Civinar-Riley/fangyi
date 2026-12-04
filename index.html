@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#d7d5c9" />
+    <script>
+      try {
+        const theme = localStorage.getItem('fangyi-theme') === 'dark' ? 'dark' : 'light';
+        document.documentElement.dataset.theme = theme;
+        document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#22262c' : '#d7d5c9';
+      } catch {
+        document.documentElement.dataset.theme = 'light';
+      }
+    </script>
+    <meta name="description" content="在浏览器中识别 Minecraft 模组语言、补全中文、校对并导出资源包。文件留在本机，翻译服务由你选择。" />
+    <title>方译 · Minecraft 模组汉化工作台</title>
+    <!-- Style inspired by Notion, not affiliated. -->
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

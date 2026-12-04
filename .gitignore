@@ -1,0 +1,11 @@
+node_modules/
+dist/
+/.zcode/
+/测试资料/
+*.tsbuildinfo
+playwright-report/
+test-results/
+*.local
+.env
+.env.*
+!.env.example

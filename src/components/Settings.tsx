@@ -1,0 +1,52 @@
+import { useState } from 'react';
+import { ExternalLink, KeyRound, Server, ShieldCheck } from 'lucide-react';
+import type { GlossaryTerm, ServiceConfig } from '../core/types';
+import { INDEX_DEFAULT, endpoint } from '../services/translation';
+import { BUILTIN_TERMS, parseTerms } from '../services/glossary';
+import { clearKey } from '../services/settings';
+import { Modal } from './Modal';
+
+export function ServiceSettings({ config, onSave, onClose }: { config: ServiceConfig; onSave(config: ServiceConfig): void; onClose(): void }) {
+  const [draft, setDraft] = useState({ ...config });
+  const [error, setError] = useState('');
+  const [show, setShow] = useState(false);
+  const field = <K extends keyof ServiceConfig>(key: K, value: ServiceConfig[K]) => setDraft(current => ({ ...current, [key]: value }));
+  return <Modal title="翻译服务" onClose={onClose}>
+    <form className="modal-body stack" onSubmit={event => {
+      event.preventDefault();
+      try { endpoint(draft); if (!draft.model.trim()) throw new Error('请填写模型名称。'); onSave(draft); } catch (e) { setError((e as Error).message); }
+    }}>
+      <p className="muted">只把待翻译文字发给你选定的服务。模组和资源包留在浏览器中。</p>
+      <div className="preset-grid">
+        <button type="button" className={`preset ${draft.preset === 'index' ? 'chosen' : ''}`} onClick={() => setDraft({ ...INDEX_DEFAULT })}><span className="preset-icon"><Server size={20}/></span><strong>Index-Translate</strong><span>官方免费公共接口</span></button>
+        <button type="button" className={`preset ${draft.preset === 'custom' ? 'chosen' : ''}`} onClick={() => setDraft({ ...INDEX_DEFAULT, preset: 'custom', baseUrl: '', model: '', apiKey: '' })}><span className="preset-icon"><KeyRound size={20}/></span><strong>自定义兼容接口</strong><span>自有 API 或自建中转</span></button>
+      </div>
+      {draft.preset === 'index' && <div className="note"><ShieldCheck size={18}/><div>官方公共接口不要求填写密钥。免费服务可能限流，实际可用性以服务方为准。网页若无法直接访问，可明确配置自己的中转。<br/><a href="https://github.com/bilibili/Index-Translate/blob/main/README_zh.md" target="_blank" rel="noreferrer">查看官方说明 <ExternalLink size={12}/></a></div></div>}
+      <label className="field">接口地址<input required type="url" placeholder="https://你的服务/v1" value={draft.baseUrl} onChange={event => setDraft(current => ({ ...current, baseUrl: event.target.value, apiKey: '', rememberKey: false }))}/><small>填写 Base URL 或完整的 /chat/completions 地址。改变地址会清空当前密钥，避免发给另一家服务。</small></label>
+      <div className="form-row"><label className="field">模型名称<input required value={draft.model} onChange={event => field('model', event.target.value)}/></label>{draft.preset === 'custom' && <label className="field narrow">温度<input type="number" min="0" max="2" step="0.1" value={draft.temperature} onChange={event => field('temperature', Number(event.target.value))}/></label>}</div>
+      <label className="check-line"><input type="checkbox" checked={draft.relay} onChange={event => setDraft(current => ({ ...current, relay: event.target.checked, relayOwnsKey: event.target.checked && current.relayOwnsKey }))}/>这是我自行部署的中转服务</label>
+      {draft.relay && <label className="check-line"><input type="checkbox" checked={draft.relayOwnsKey} onChange={event => field('relayOwnsKey', event.target.checked)}/>上游密钥由我的中转保管，网页不发送上游密钥</label>}
+      {!draft.relayOwnsKey && <>
+        <label className="field">API 密钥 <span className="muted">{draft.preset === 'index' ? '（可留空）' : '（由服务要求决定）'}</span><div className="input-action"><input type={show ? 'text' : 'password'} autoComplete="off" value={draft.apiKey} onChange={event => field('apiKey', event.target.value)}/><button type="button" onClick={() => setShow(!show)}>{show ? '隐藏' : '显示'}</button></div></label>
+        <label className="check-line"><input type="checkbox" checked={draft.rememberKey} onChange={event => field('rememberKey', event.target.checked)}/>记住密钥，仅保存在当前浏览器</label>
+        <small className="muted">默认仅本次使用，刷新后不保留。浏览器保存不等于绝对保密；任务备份不包含密钥。</small>
+      </>}
+      {error && <div className="error-box" role="alert">{error}</div>}
+      <footer className="modal-actions"><button type="button" className="button ghost" onClick={() => { try { clearKey(); setDraft(current => ({ ...current, apiKey: '', rememberKey: false })); setError(''); } catch { setError('无法清除浏览器密钥，请检查站点存储权限。'); } }}>清除保存的密钥</button><button className="button primary" type="submit">保存服务设置</button></footer>
+    </form>
+  </Modal>;
+}
+
+export function GlossarySettings({ terms, onSave, onClose }: { terms: GlossaryTerm[]; onSave(terms: GlossaryTerm[]): void; onClose(): void }) {
+  const [text, setText] = useState(terms.map(term => `${term.source} = ${term.target}`).join('\n'));
+  const [error, setError] = useState('');
+  return <Modal title="术语表" onClose={onClose}>
+    <form className="modal-body stack" onSubmit={event => { event.preventDefault(); try { onSave(parseTerms(text)); } catch (e) { setError((e as Error).message); } }}>
+      <p className="muted">让同一个词在翻译中保持一致。你添加的同名词条优先于内置词条；未满足要求的机器译文会进入待处理状态。</p>
+      <label className="field">我的模组术语<textarea rows={7} className="mono" value={text} onChange={event => setText(event.target.value)} placeholder={'Steel = 钢\nReinforced Plate = 强化板'}/><small>每行一条，写成“原词 = 译名”。只会发送当前原文中出现的词条。</small></label>
+      <details><summary>内置 Minecraft 常用译名 · {BUILTIN_TERMS.length} 条</summary><div className="term-grid">{BUILTIN_TERMS.map(term => <div key={term.source}><span>{term.source}</span><strong>{term.target}</strong></div>)}</div><p className="muted small">内置词条用于英文源语言。其他源语言请补充对应原词。</p></details>
+      {error && <div role="alert" className="error-box">{error}</div>}
+      <footer className="modal-actions"><span className="muted small">仅对之后的翻译生效，不改写已有中文。</span><button className="button primary" type="submit">保存术语表</button></footer>
+    </form>
+  </Modal>;
+}
