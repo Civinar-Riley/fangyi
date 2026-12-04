@@ -554,6 +554,8 @@ details > p { margin-bottom: 9px; }
   .toast { left: calc(50% + 31px); max-width: calc(100% - 90px); }
   .restore-banner { flex-wrap: wrap; }
   .restore-banner .button { margin-left: 30px; }
+  .mobile-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 19px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+  .mobile-tools button { display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 0; font-size: 14px; color: var(--muted); }
 }
 @media (max-width: 600px) {
   .sidebar { display: none; }
@@ -567,8 +569,6 @@ details > p { margin-bottom: 9px; }
   .page-heading .eyebrow { font-size: 14px; margin-bottom: 5px; }
   .heading-actions { flex-direction: row; align-items: center; gap: 8px; }
   .heading-actions .button { font-size: 14px; min-height: 36px; padding: 7px 12px; }
-  .mobile-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 19px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
-  .mobile-tools button { display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 0; font-size: 14px; color: var(--muted); }
   .workflow { margin-bottom: 20px; padding: 13px 11px; }
   .workflow-step { min-width: 83px; grid-template-columns: 21px auto; gap: 5px; }
   .workflow-step > span { width: 21px; height: 21px; font-size: 14px; }
