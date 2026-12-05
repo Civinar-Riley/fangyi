@@ -1,4 +1,5 @@
 import type JSZip from 'jszip';
+import type { PatchouliFiles, PatchouliLocation } from './patchouli';
 
 export type Origin = 'manual' | 'pack' | 'mod' | 'personal-dict' | 'community-dict' | 'memory' | 'machine' | 'missing';
 export interface Entry {
@@ -6,6 +7,7 @@ export interface Entry {
   namespace: string;
   key: string;
   source: string;
+  patchouli?: PatchouliLocation;
   mod?: string;
   pack?: string;
   machine?: string;
@@ -33,6 +35,7 @@ export interface Archive {
   fileName: string;
   size: number;
   languages: Record<string, Record<string, Record<string, string>>>;
+  patchouli?: PatchouliFiles;
   issues: ArchiveIssue[];
   locales: string[];
   namespaces: string[];
@@ -47,15 +50,18 @@ export interface Project {
   createdAt: string;
   updatedAt: string;
   sourceLocale: string;
+  targetLocale?: string;
   legacyLanguage?: boolean;
   entries: Entry[];
   namespaces: string[];
   locales: string[];
+  patchouli?: PatchouliFiles;
   issues: ArchiveIssue[];
   modInfo: ModInfo;
   modFile: { name: string; size: number };
   packFile?: { name: string; size: number };
   packMetadata?: Record<string, unknown>;
+  patchouliPack?: PatchouliFiles;
   exportSettings?: { mode: 'new' | 'merge' | 'jar'; fileName: string; target: string; metadataText: string; icon?: string | null };
 }
 export interface ExportOptions {

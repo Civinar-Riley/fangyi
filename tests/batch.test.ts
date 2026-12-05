@@ -49,6 +49,19 @@ describe('批量分组', () => {
     expect(partitionTranslationEntries([item('cr', 'a\rb'), ...short], config).map(batch => batch.length)).toEqual([1, 7]);
   });
 
+  it('Patchouli 手册内容单独成批并按长文提示保留宏和链接', () => {
+    const handbook = Array.from({ length: 12 }, (_, index) => ({
+      ...item(`handbook-${index}`, `Page $(br) ${index}`),
+      patchouli: { path: 'assets/example/patchouli_books/guide/en_us/entries/intro.json', pointer: `/pages/${index}` },
+    }));
+    const mixed = [item('short'), handbook[0], { ...handbook[1], id: 'other' }];
+    expect(partitionTranslationEntries(mixed, config).map(batch => batch.length)).toEqual([1, 2]);
+    expect(partitionTranslationEntries(handbook, config).map(batch => batch.length)).toEqual([5, 5, 2]);
+    const body = batchRequestBody(handbook.slice(0, 2), config, [], 'en_us');
+    expect(body.messages[0].content).toContain('Patchouli 手册');
+    expect(body.messages[0].content).toContain('$(l:…) 链接');
+  });
+
   it('同类条目的源文总字符限制8000，单条超长保留完整且独占', () => {
     const short = Array.from({ length: 40 }, (_, index) => item(String(index), 'a'.repeat(500)));
     expect(partitionTranslationEntries(short, { ...config, batchSize: 50 }).map(batch => batch.length)).toEqual([16, 16, 8]);
@@ -67,7 +80,7 @@ describe('批量请求协议', () => {
     expect(body.messages[0].content).toContain(PROTECTION_PROMPT);
     expect(body.messages[0].content).toContain('严格输出 JSON 数组');
     expect(body.messages[0].content).toContain('不得混用条目上下文');
-    expect(JSON.parse(body.messages[1].content)).toEqual(entries.map((entry, index) => ({ ...entry, sourceLocale: 'en_gb', terms: [terms[index]] })));
+    expect(JSON.parse(body.messages[1].content)).toEqual(entries.map((entry, index) => ({ ...entry, sourceLocale: 'en_gb', targetLocale: 'zh_cn', terms: [terms[index]] })));
     expect(JSON.stringify(body)).not.toContain('熔炉');
     expect(JSON.stringify(body)).not.toContain(config.apiKey);
   });

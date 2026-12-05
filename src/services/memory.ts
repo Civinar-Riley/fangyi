@@ -5,9 +5,12 @@ export interface MemoryRecord {
   target: string;
   kind: 'manual' | 'machine';
   sourceLocale: string;
+  /** 旧调用方和备份可以省略；写入及读取时统一补为 zh_cn。 */
+  targetLocale?: string;
   updatedAt: string;
 }
 
+type IndexedMemoryRecord = MemoryRecord & { targetLocale: string };
 export type RememberRecord = Omit<MemoryRecord, 'updatedAt' | 'sourceLocale'> & { sourceLocale?: string };
 
 export interface MemoryStore {
@@ -15,19 +18,21 @@ export interface MemoryStore {
   save(records: MemoryRecord[]): void;
 }
 
-function readRecord(value: unknown): MemoryRecord {
+function readRecord(value: unknown): IndexedMemoryRecord {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('翻译记忆条目格式不正确。');
   const record = value as Record<string, unknown>;
   if (['namespace', 'key', 'source', 'target', 'updatedAt'].some(field => typeof record[field] !== 'string')
     || !String(record.source).trim() || !String(record.target).trim()
     || (record.kind !== 'manual' && record.kind !== 'machine')
-    || (record.sourceLocale !== undefined && (typeof record.sourceLocale !== 'string' || !record.sourceLocale.trim()))) {
-    throw new Error('翻译记忆条目缺少有效的原文、译文、来源或源语言。');
+    || (record.sourceLocale !== undefined && (typeof record.sourceLocale !== 'string' || !record.sourceLocale.trim()))
+    || (record.targetLocale !== undefined && (typeof record.targetLocale !== 'string' || !record.targetLocale.trim()))) {
+    throw new Error('翻译记忆条目缺少有效的原文、译文、来源、源语言或目标语言。');
   }
   return {
     namespace: record.namespace as string, key: record.key as string,
     source: record.source as string, target: record.target as string,
     kind: record.kind, sourceLocale: record.sourceLocale as string | undefined ?? 'en_us',
+    targetLocale: record.targetLocale as string | undefined ?? 'zh_cn',
     updatedAt: record.updatedAt as string,
   };
 }
@@ -52,8 +57,8 @@ export class LocalStorageMemory implements MemoryStore {
 
 /** 索引直接保留原文，JSON 元组只用于分隔各字段，不计算哈希。 */
 export class TranslationMemory {
-  private byKey = new Map<string, MemoryRecord>();
-  private bySource = new Map<string, MemoryRecord>();
+  private byKey = new Map<string, IndexedMemoryRecord>();
+  private bySource = new Map<string, IndexedMemoryRecord>();
 
   constructor(private store: MemoryStore = new LocalStorageMemory()) {
     const records = store.load();
@@ -61,21 +66,21 @@ export class TranslationMemory {
     for (const record of records) this.index(readRecord(record));
   }
 
-  private index(record: MemoryRecord): void {
-    const key = JSON.stringify([record.sourceLocale, record.namespace, record.key, record.source]);
+  private index(record: IndexedMemoryRecord): void {
+    const key = JSON.stringify([record.sourceLocale, record.targetLocale, record.namespace, record.key, record.source]);
     const existing = this.byKey.get(key);
     if (existing?.kind === 'manual' && record.kind === 'machine') return;
     if (existing && existing.kind === record.kind && existing.updatedAt > record.updatedAt) return;
     this.byKey.set(key, record);
-    const sourceKey = JSON.stringify([record.sourceLocale, record.source]);
+    const sourceKey = JSON.stringify([record.sourceLocale, record.targetLocale, record.source]);
     const previous = this.bySource.get(sourceKey);
     if (!previous || record.kind === 'manual' && previous.kind !== 'manual'
       || record.kind === previous.kind && record.updatedAt >= previous.updatedAt) this.bySource.set(sourceKey, record);
   }
 
-  lookup(namespace: string, key: string, source: string, sourceLocale = 'en_us'): MemoryRecord | undefined {
-    const exact = this.byKey.get(JSON.stringify([sourceLocale, namespace, key, source]));
-    const shared = this.bySource.get(JSON.stringify([sourceLocale, source]));
+  lookup(namespace: string, key: string, source: string, sourceLocale = 'en_us', targetLocale = 'zh_cn'): IndexedMemoryRecord | undefined {
+    const exact = this.byKey.get(JSON.stringify([sourceLocale, targetLocale, namespace, key, source]));
+    const shared = this.bySource.get(JSON.stringify([sourceLocale, targetLocale, source]));
     const result = exact?.kind === 'manual' ? exact : shared?.kind === 'manual' ? shared : exact ?? shared;
     return result ? { ...result } : undefined;
   }

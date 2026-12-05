@@ -5,6 +5,7 @@ import { endpoint } from '../services/translation';
 import { BUILTIN_TERMS, exportTerms, importTerms, parseTerms } from '../services/glossary';
 import { clearKey, normalizeBatchSize, normalizeConcurrency } from '../services/settings';
 import { createProviderConfig, localProviderHint, probeProvider, PROVIDER_PRESETS } from '../services/providers';
+import { isChineseTarget, languageName } from '../core/locales';
 import { downloadFile, Modal } from './Modal';
 
 export function ServiceSettings({ config, onSave, onClose }: { config: ServiceConfig; onSave(config: ServiceConfig): void; onClose(): void }) {
@@ -65,13 +66,13 @@ export function ServiceSettings({ config, onSave, onClose }: { config: ServiceCo
   </Modal>;
 }
 
-export function GlossarySettings({ terms, onSave, onClose }: { terms: GlossaryTerm[]; onSave(terms: GlossaryTerm[]): void; onClose(): void }) {
+export function GlossarySettings({ terms, onSave, onClose, targetLocale = 'zh_cn' }: { terms: GlossaryTerm[]; onSave(terms: GlossaryTerm[]): void; onClose(): void; targetLocale?: string }) {
   const [text, setText] = useState(terms.map(term => `${term.source} = ${term.target}`).join('\n'));
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
   return <Modal title="术语表" onClose={onClose}>
     <form className="modal-body stack" onSubmit={event => { event.preventDefault(); try { onSave(parseTerms(text)); } catch (e) { setError((e as Error).message); } }}>
-      <p className="muted">让同一个词在翻译中保持一致。你添加的同名词条优先于内置词条；未满足要求的机器译文会进入待处理状态。</p>
+      <p className="muted">当前词条用于目标语言：{languageName(targetLocale)}。让同一个词在翻译中保持一致。你添加的同名词条优先于内置词条；未满足要求的机器译文会进入待处理状态。{!isChineseTarget(targetLocale) && '此目标语言使用你单独维护的术语，不会套用简体中文内置词条。'}</p>
       <div className="reference-actions"><button type="button" className="button small" onClick={() => input.current?.click()}>导入术语</button><button type="button" className="button small" onClick={() => { try { downloadFile(exportTerms(parseTerms(text)), '我的模组术语.json', 'application/json'); setError(''); } catch (e) { setError((e as Error).message); } }}>导出我的术语</button></div>
       <input ref={input} type="file" className="sr-only" accept=".json,.txt" aria-label="上传术语文件" onChange={async event => {
         const file = event.target.files?.[0]; if (!file) return;
@@ -84,9 +85,11 @@ export function GlossarySettings({ terms, onSave, onClose }: { terms: GlossaryTe
         finally { event.target.value = ''; }
       }}/>
       <label className="field">我的模组术语<textarea rows={7} className="mono" value={text} onChange={event => setText(event.target.value)} placeholder={'Steel = 钢\nReinforced Plate = 强化板'}/><small>每行一条，写成“原词 = 译名”。支持 JSON 或文本导入；导入会合并到此处，点击保存后生效。只会发送当前原文中出现的词条。</small></label>
-      <details><summary>内置 Minecraft 常用译名 · {BUILTIN_TERMS.length} 条</summary><div className="term-grid">{BUILTIN_TERMS.map(term => <div key={term.source}><span>{term.source}</span><strong>{term.target}</strong></div>)}</div><p className="muted small">内置词条用于英文源语言。其他源语言请补充对应原词。</p></details>
+      {isChineseTarget(targetLocale)
+        ? <details><summary>内置 Minecraft 常用译名 · {BUILTIN_TERMS.length} 条</summary><div className="term-grid">{BUILTIN_TERMS.map(term => <div key={term.source}><span>{term.source}</span><strong>{term.target}</strong></div>)}</div><p className="muted small">内置词条用于英文源语言。其他源语言请补充对应原词。</p></details>
+        : <p className="muted small">简体中文内置术语表不适用于{languageName(targetLocale)}；请在此维护该目标语言专用的译名。</p>}
       {error && <div role="alert" className="error-box">{error}</div>}
-      <footer className="modal-actions"><span className="muted small">仅对之后的翻译生效，不改写已有中文。</span><button className="button primary" type="submit">保存术语表</button></footer>
+      <footer className="modal-actions"><span className="muted small">仅对之后的翻译生效，不改写已有译文。</span><button className="button primary" type="submit">保存术语表</button></footer>
     </form>
   </Modal>;
 }

@@ -50,14 +50,16 @@ export function saveConfig(config: ServiceConfig) {
   } catch { throw new Error('浏览器无法保存服务设置或密钥。设置在当前页面仍然有效，关闭页面后可能丢失。'); }
 }
 
+const termsKey = (targetLocale: string) => targetLocale === 'zh_cn' ? TERMS_KEY : `${TERMS_KEY}:${targetLocale}`;
+
 export function clearKey() { localStorage.removeItem(KEY_KEY); }
-export function loadTerms(): GlossaryTerm[] {
+export function loadTerms(targetLocale = 'zh_cn'): GlossaryTerm[] {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(TERMS_KEY) || '[]');
+    const value: unknown = JSON.parse(localStorage.getItem(termsKey(targetLocale)) || '[]');
     return Array.isArray(value) ? value.filter((item): item is GlossaryTerm => typeof item?.source === 'string' && typeof item?.target === 'string') : [];
   } catch { return []; }
 }
-export function saveTerms(terms: GlossaryTerm[]) {
-  try { localStorage.setItem(TERMS_KEY, JSON.stringify(terms)); }
+export function saveTerms(terms: GlossaryTerm[], targetLocale = 'zh_cn') {
+  try { localStorage.setItem(termsKey(targetLocale), JSON.stringify(terms)); }
   catch { throw new Error('术语表在当前页面可用，但浏览器无法长期保存。请复制词条留存。'); }
 }

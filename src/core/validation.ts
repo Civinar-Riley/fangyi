@@ -2,27 +2,28 @@ import type { Entry, GlossaryTerm } from './types';
 import { resolveValue } from './project';
 import { qualityReport, type QualityIssue } from './qualityChecks';
 import { BUILTIN_TERMS } from '../services/glossary';
+import { isChineseTarget, languageName } from './locales';
 export { placeholders, formatCodes } from '../services/protection';
 
 /** Compatibility interface used by export: suggestions never block delivery. */
-export function validateText(source: string, value: string, allowFormatChange = false): string[] {
-  return qualityReport(source, value, [], { allowFormatChange }).filter(issue => issue.blocking).map(issue => issue.message);
+export function validateText(source: string, value: string, allowFormatChange = false, targetLocale = 'zh_cn'): string[] {
+  return qualityReport(source, value, [], { allowFormatChange, targetLocale }).filter(issue => issue.blocking).map(issue => issue.message);
 }
 
-export function entryQualityReport(entry: Entry, terms: GlossaryTerm[] = BUILTIN_TERMS): QualityIssue[] {
+export function entryQualityReport(entry: Entry, terms?: GlossaryTerm[], targetLocale = 'zh_cn'): QualityIssue[] {
   const { value, origin } = resolveValue(entry);
-  const issues = qualityReport(entry.source, value, terms, { allowFormatChange: origin === 'manual' || entry.formatEdited });
-  if (entry.sourceChanged) issues.push({ kind: 'source-changed', blocking: true, message: '原文已变化，请复核沿用的中文' });
+  const issues = qualityReport(entry.source, value, terms ?? (isChineseTarget(targetLocale) ? BUILTIN_TERMS : []), { allowFormatChange: origin === 'manual' || entry.formatEdited, targetLocale });
+  if (entry.sourceChanged) issues.push({ kind: 'source-changed', blocking: true, message: `原文已变化，请复核沿用的${isChineseTarget(targetLocale) ? '中文' : languageName(targetLocale)}` });
   if (entry.status === 'error' && entry.error) issues.push({ kind: 'translation-error', blocking: true, message: entry.error });
   return issues.filter((issue, index) => issues.findIndex(other => other.blocking === issue.blocking && other.message === issue.message) === index);
 }
 
-export function validateEntry(entry: Entry, terms: GlossaryTerm[] = BUILTIN_TERMS): string[] {
-  return entryQualityReport(entry, terms).filter(issue => issue.blocking).map(issue => issue.message);
+export function validateEntry(entry: Entry, terms?: GlossaryTerm[], targetLocale = 'zh_cn'): string[] {
+  return entryQualityReport(entry, terms, targetLocale).filter(issue => issue.blocking).map(issue => issue.message);
 }
 
-export function entryWarnings(entry: Entry, terms: GlossaryTerm[] = BUILTIN_TERMS): string[] {
-  return entryQualityReport(entry, terms).filter(issue => !issue.blocking).map(issue => issue.message);
+export function entryWarnings(entry: Entry, terms?: GlossaryTerm[], targetLocale = 'zh_cn'): string[] {
+  return entryQualityReport(entry, terms, targetLocale).filter(issue => !issue.blocking).map(issue => issue.message);
 }
 
 export const COLORS = [

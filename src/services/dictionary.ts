@@ -1,5 +1,7 @@
 export interface Dictionary {
   name: string;
+  sourceLocale?: string;
+  targetLocale?: string;
   byKey: Record<string, string>;
   bySource: Record<string, string>;
 }
@@ -22,6 +24,16 @@ function stringMap(value: unknown, label: string): Record<string, string> {
   return result;
 }
 
+function dictionaryLocales(value: Record<string, unknown>): Pick<Dictionary, 'sourceLocale' | 'targetLocale'> {
+  const result: Pick<Dictionary, 'sourceLocale' | 'targetLocale'> = {};
+  for (const field of ['sourceLocale', 'targetLocale'] as const) {
+    if (value[field] === undefined) continue;
+    if (typeof value[field] !== 'string' || !value[field].trim()) throw new Error('词典的源语言或目标语言不正确。');
+    result[field] = value[field];
+  }
+  return result;
+}
+
 export function parseDictionaryJson(text: string, name: string): Dictionary {
   let parsed: unknown;
   try { parsed = JSON.parse(text.replace(/^\uFEFF/, '')); }
@@ -30,6 +42,7 @@ export function parseDictionaryJson(text: string, name: string): Dictionary {
   if (['by_key', 'byKey', 'by_source', 'bySource'].some(key => Object.hasOwn(parsed, key))) {
     return {
       name,
+      ...dictionaryLocales(parsed),
       byKey: stringMap(parsed.by_key ?? parsed.byKey ?? {}, '按键词典'),
       bySource: stringMap(parsed.by_source ?? parsed.bySource ?? {}, '按原文词典'),
     };
@@ -100,8 +113,8 @@ export function parseDictionary(text: string, name: string): Dictionary {
   return detected.startsWith('{') || detected.startsWith('[') ? parseDictionaryJson(input, name) : parseDictionaryCsv(input, name);
 }
 
-export function lookupDictionary(dictionary: Dictionary | undefined, namespace: string, key: string, source: string): string | undefined {
-  if (!dictionary) return undefined;
+export function lookupDictionary(dictionary: Dictionary | undefined, namespace: string, key: string, source: string, sourceLocale = 'en_us', targetLocale = 'zh_cn'): string | undefined {
+  if (!dictionary || (dictionary.sourceLocale ?? 'en_us') !== sourceLocale || (dictionary.targetLocale ?? 'zh_cn') !== targetLocale) return undefined;
   for (const [map, candidate] of [[dictionary.byKey, `${namespace}/${key}`], [dictionary.byKey, key], [dictionary.bySource, source]] as const) {
     if (Object.hasOwn(map, candidate) && map[candidate].trim()) return map[candidate];
   }
@@ -110,7 +123,7 @@ export function lookupDictionary(dictionary: Dictionary | undefined, namespace: 
 
 function storedDictionary(value: unknown): Dictionary {
   if (!object(value) || typeof value.name !== 'string') throw new Error('已保存的词典缺少名称。');
-  return { name: value.name, byKey: stringMap(value.byKey, '按键词典'), bySource: stringMap(value.bySource, '按原文词典') };
+  return { name: value.name, ...dictionaryLocales(value), byKey: stringMap(value.byKey, '按键词典'), bySource: stringMap(value.bySource, '按原文词典') };
 }
 
 function storedDictionaries(value: unknown): Dictionaries {

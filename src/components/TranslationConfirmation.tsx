@@ -6,18 +6,19 @@ import { localProviderHint } from '../services/providers';
 import { normalizeBatchSize, normalizeConcurrency } from '../services/settings';
 import { endpoint, estimateCost, translateOne } from '../services/translation';
 import { Modal } from './Modal';
+import { languageName } from '../core/locales';
 
 export interface TrialResult { entry: Entry; translation?: string; error?: string }
 
-export function TranslationConfirmation({ entries, replace, config, terms, sourceLocale, onClose, onStart, onApply }: {
-  entries: Entry[]; replace: boolean; config: ServiceConfig; terms: GlossaryTerm[]; sourceLocale: string;
+export function TranslationConfirmation({ entries, replace, config, terms, sourceLocale, targetLocale = 'zh_cn', onClose, onStart, onApply }: {
+  entries: Entry[]; replace: boolean; config: ServiceConfig; terms: GlossaryTerm[]; sourceLocale: string; targetLocale?: string;
   onClose(): void; onStart(entries: Entry[], results: TrialResult[]): void; onApply(results: TrialResult[]): void;
 }) {
   const [results, setResults] = useState<TrialResult[]>([]);
   const [running, setRunning] = useState(false);
   const controller = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => controller.current?.abort(), []);
-  const estimate = estimateCost(entries, config, terms, sourceLocale);
+  const estimate = estimateCost(entries, config, terms, sourceLocale, targetLocale);
   const localHint = localProviderHint(config);
   const concurrency = normalizeConcurrency(config.concurrency);
   const batchSize = normalizeBatchSize(config.batchSize, config.preset);
@@ -30,7 +31,7 @@ export function TranslationConfirmation({ entries, replace, config, terms, sourc
       for (const entry of trialEntries) {
         if (abort.signal.aborted) break;
         try {
-          const translation = await translateOne(entry, config, terms, sourceLocale, abort.signal);
+          const translation = await translateOne(entry, config, terms, sourceLocale, abort.signal, undefined, targetLocale);
           if (!abort.signal.aborted) setResults(current => [...current, { entry, translation }]);
         } catch (e) {
           if (!abort.signal.aborted) {
@@ -46,7 +47,7 @@ export function TranslationConfirmation({ entries, replace, config, terms, sourc
   return <Modal title="确认翻译内容与接收方" onClose={onClose}>
     <div className="modal-body stack">
       <div className="note"><ShieldCheck size={20}/><div>发送 <strong>{entries.length} 条</strong>原文{config.preset !== 'index' ? '、相关翻译键和命名空间' : ''}、源语言及适用术语给以下服务。不发送完整 JAR、ZIP 或任务备份。</div></div>
-      <dl className="confirmation-details"><dt>接收地址</dt><dd className="mono">{endpoint(config)}</dd><dt>模型</dt><dd>{config.model}</dd><dt>密钥去向</dt><dd>{config.relayOwnsKey ? '由你配置的中转保管；网页不发送上游密钥' : config.apiKey ? '仅随请求发往上述地址' : '不发送密钥'}</dd><dt>适用术语</dt><dd>{new Set(entries.flatMap(entry => applicableTerms(entry.source, terms).map(term => term.source))).size} 条</dd></dl>
+      <dl className="confirmation-details"><dt>接收地址</dt><dd className="mono">{endpoint(config)}</dd><dt>翻译方向</dt><dd>{sourceLocale} → {languageName(targetLocale)}（{targetLocale}）</dd><dt>模型</dt><dd>{config.model}</dd><dt>密钥去向</dt><dd>{config.relayOwnsKey ? '由你配置的中转保管；网页不发送上游密钥' : config.apiKey ? '仅随请求发往上述地址' : '不发送密钥'}</dd><dt>适用术语</dt><dd>{new Set(entries.flatMap(entry => applicableTerms(entry.source, terms).map(term => term.source))).size} 条</dd></dl>
       <dl className="confirmation-details"><dt>正式任务</dt><dd>最多同时请求 {concurrency} 个；{batchSize > 1 ? `已开启批量，短句每批最多 ${batchSize} 条，长文每批最多 5 条` : config.preset === 'index' ? 'Index-Translate 保持每次请求 1 条' : '批量已关闭，每次请求 1 条'}。</dd></dl>
       {batchSize > 1 && <small className="muted">服务未按数组格式返回或 ID 错乱时，整批回退逐条翻译；每条译文仍单独检查格式与质量。</small>}
       <small className="muted">正式任务遇到 429 限流时，全队等待 15 秒后自动重试；等待期间可暂停或取消。</small>

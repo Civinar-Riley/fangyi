@@ -30,7 +30,7 @@ export function qualityReport(
   source: string,
   value: string,
   terms: GlossaryTerm[] = [],
-  options: { allowFormatChange?: boolean } = {},
+  options: { allowFormatChange?: boolean; targetLocale?: string } = {},
 ): QualityIssue[] {
   const issues: QualityIssue[] = [];
   const add = (kind: QualityIssue['kind'], blocking: boolean, message: string) => issues.push({ kind, blocking, message });
@@ -59,7 +59,8 @@ export function qualityReport(
     }
   }
   const applicable = applicableTerms(source, terms);
-  const residual = residualEnglish(value, applicable.map(term => term.target));
+  const residual = ['zh_cn', 'zh_tw', 'zh_hk', 'ja_jp', 'ko_kr'].includes(options.targetLocale ?? 'zh_cn')
+    ? residualEnglish(value, applicable.map(term => term.target)) : [];
   if (residual.length) {
     add('residual-english', false, `译文中残留英文：${residual.slice(0, 6).join('、')}${residual.length > 6 ? '…' : ''}`);
   }

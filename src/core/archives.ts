@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import type { Archive, ArchiveIssue, ModInfo } from './types';
 import { legacyLangPath, parseLang } from './langLegacy';
 import { duplicateLanguageKeys, parseLanguageTolerant } from './tolerantJson';
+import { patchouliPath, readPatchouli } from './patchouli';
 
 const languagePath = /^assets\/([a-z0-9_.-]+)\/lang\/([a-z0-9_-]+)\.json$/;
 const cleanText = (text: string) => text.replace(/^\uFEFF/, '');
@@ -115,10 +116,12 @@ export async function readArchive(file: File | { name: string; size: number; arr
   const manifest = await zip.file('META-INF/MANIFEST.MF')?.async('string');
   if (manifest && /(?:^|\n)[\w-]*Digest(?:-[\w-]+)?:/i.test(manifest)) jarRestriction = 'JAR 清单包含签名摘要，不能可靠改包。请导出独立资源包。';
   if (Object.keys(zip.files).some(path => /^META-INF\/versions\/.*\/assets\//i.test(path))) jarRestriction = '该 JAR 包含多版本语言资源，首版不能可靠改包。请导出独立资源包。';
-  const namespaces = Object.keys(languages).sort();
+  const patchouli = await readPatchouli(zip, issues);
+  const handbookPaths = Object.keys(patchouli).map(path => patchouliPath.exec(path)!);
+  const namespaces = [...new Set([...Object.keys(languages), ...handbookPaths.map(match => match[1])])].sort();
   return {
-    zip, data, fileName: file.name, size: file.size, languages, namespaces, issues, info, metadata, jarRestriction,
-    locales: [...new Set(namespaces.flatMap(ns => Object.keys(languages[ns])))].sort(),
+    zip, data, fileName: file.name, size: file.size, languages, patchouli, namespaces, issues, info, metadata, jarRestriction,
+    locales: [...new Set([...Object.values(languages).flatMap(locales => Object.keys(locales)), ...handbookPaths.map(match => match[3])])].sort(),
   };
 }
 

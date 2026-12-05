@@ -94,7 +94,7 @@ test('四种宽度：入口、服务、术语和帮助可用', async ({ page }, 
     await expect(page.getByRole('textbox', { name: /^我的模组术语/ })).toBeVisible();
     await act(page, info, 'close-glossary', () => page.getByRole('button', { name: '关闭对话框' }).click());
     await act(page, info, `help-${width}`, () => page.getByRole('button', { name: '打开使用指南' }).click());
-    await expect(page.getByRole('dialog').getByRole('group')).toHaveCount(11);
+    await expect(page.getByRole('dialog').getByRole('group')).toHaveCount(12);
     await expect(page.getByRole('dialog').getByText(/并发、批量与限流/, { exact: false })).toBeVisible();
     await act(page, info, 'close-help', () => page.getByRole('button', { name: '关闭对话框' }).click());
   }

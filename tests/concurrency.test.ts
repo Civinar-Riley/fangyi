@@ -203,7 +203,7 @@ describe('批量队列', () => {
     await flush();
     expect(cb.onError).toHaveBeenCalledWith(expect.objectContaining({ id: '0' }), '占位符缺失');
     expect(cb.onSuccess).toHaveBeenCalledTimes(2);
-    expect(single).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: '1' }), batchConfig, [], 'en_us', expect.any(AbortSignal), correction);
+    expect(single).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: '1' }), batchConfig, [], 'en_us', expect.any(AbortSignal), correction, 'zh_cn');
     expect(cb.onState).toHaveBeenLastCalledWith('complete');
   });
 

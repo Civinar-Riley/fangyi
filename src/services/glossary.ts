@@ -1,4 +1,5 @@
 import type { GlossaryTerm } from '../core/types';
+import { isChineseTarget } from '../core/locales';
 import starter from './data/minecraft-glossary.json';
 import { withoutProtectedText } from './protection';
 
@@ -9,8 +10,8 @@ export const BUILTIN_TERMS: GlossaryTerm[] = [
   { source: 'Enchantment', target: '附魔' },
 ];
 
-export function effectiveTerms(user: GlossaryTerm[]): GlossaryTerm[] {
-  const map = new Map(BUILTIN_TERMS.map(term => [term.source.toLowerCase(), term]));
+export function effectiveTerms(user: GlossaryTerm[], targetLocale = 'zh_cn'): GlossaryTerm[] {
+  const map = new Map((isChineseTarget(targetLocale) ? BUILTIN_TERMS : []).map(term => [term.source.toLowerCase(), term]));
   for (const term of user) {
     const source = term.source.trim();
     const target = term.target.trim();

@@ -1,5 +1,7 @@
 import type { Archive, Entry, Origin, Project } from './types';
 import { entryId } from './archives';
+import { targetLocaleOf, validLocale } from './locales';
+import { archiveEntryValue, extractPatchouliStrings, patchouliKey, patchouliPath, translationEntryId } from './patchouli';
 
 export function resolveValue(entry: Entry): { value: string; origin: Origin; dictName?: string } {
   const order: Exclude<Origin, 'missing'>[] = ['manual', ...(entry.preferred ? [entry.preferred] : []), 'pack', 'mod', 'personal-dict', 'community-dict', 'memory', 'machine'];
@@ -13,8 +15,9 @@ export function resolveValue(entry: Entry): { value: string; origin: Origin; dic
   return { value: '', origin: 'missing' };
 }
 
-export function createProject(mod: Archive, sourceLocale: string, previous?: Project): Project {
-  if (sourceLocale === 'zh_cn') throw new Error('请选择中文以外的源语言，再核对现有简体中文。');
+export function createProject(mod: Archive, sourceLocale: string, previous?: Project, targetLocale = previous ? targetLocaleOf(previous) : 'zh_cn'): Project {
+  if (!validLocale(targetLocale)) throw new Error('目标语言代码格式不正确。');
+  if (sourceLocale === targetLocale) throw new Error('源语言与目标语言不能相同，请选择另一种语言。');
   if (!mod.locales.includes(sourceLocale)) throw new Error('模组没有这个源语言，请从发现的语言中选择。');
   const now = new Date().toISOString();
   const namespaces = new Set(mod.namespaces);
@@ -22,21 +25,22 @@ export function createProject(mod: Archive, sourceLocale: string, previous?: Pro
     const match = /^assets\/([^/]+)\/lang\/([^/]+)\.lang$/.exec(file.name);
     return !file.dir && !!match && namespaces.has(match[1]) && match[2].toLowerCase() === sourceLocale.toLowerCase();
   });
-  const old = new Map(previous?.entries.map(entry => [entry.id, entry]));
+  const compatible = previous && targetLocaleOf(previous) === targetLocale ? previous : undefined;
+  const old = new Map(compatible?.entries.map(entry => [entry.id, entry]));
   const entries: Entry[] = [];
   const issues = [...mod.issues];
   for (const namespace of mod.namespaces) {
-    const source = mod.languages[namespace][sourceLocale];
+    const source = mod.languages[namespace]?.[sourceLocale];
     if (!source) {
-      issues.push({ path: `assets/${namespace}/lang/${sourceLocale}.json`, message: '这个命名空间没有所选源语言，不计入覆盖率。已有语言资源仍会在原包中保留。' });
+      if (mod.languages[namespace]) issues.push({ path: `assets/${namespace}/lang/${sourceLocale}.json`, message: '这个命名空间没有所选源语言，不计入覆盖率。已有语言资源仍会在原包中保留。' });
       continue;
     }
-    const chinese = mod.languages[namespace].zh_cn || {};
+    const translated = mod.languages[namespace]?.[targetLocale] || {};
     for (const [key, value] of Object.entries(source)) {
       const id = entryId(namespace, key);
       const prior = old.get(id);
       const entry: Entry = {
-        id, namespace, key, source: value, mod: chinese[key], selected: true, status: 'pending',
+        id, namespace, key, source: value, mod: translated[key], selected: true, status: 'pending',
         ...(prior ? {
           manual: prior.manual,
           pack: prior.pack,
@@ -59,7 +63,7 @@ export function createProject(mod: Archive, sourceLocale: string, previous?: Pro
       entries.push(entry);
       old.delete(id);
     }
-    for (const [key, value] of Object.entries(chinese)) {
+    for (const [key, value] of Object.entries(translated)) {
       const id = entryId(namespace, key);
       if (Object.hasOwn(source, key)) continue;
       const prior = old.get(id);
@@ -67,32 +71,58 @@ export function createProject(mod: Archive, sourceLocale: string, previous?: Pro
       old.delete(id);
     }
   }
+  for (const [path, document] of Object.entries(mod.patchouli || {})) {
+    const match = patchouliPath.exec(path)!;
+    if (match[3] !== sourceLocale) continue;
+    for (const { pointer, text } of extractPatchouliStrings(document)) {
+      const patchouli = { path, pointer };
+      const namespace = match[1];
+      const key = patchouliKey(path, pointer);
+      const id = translationEntryId(namespace, key, patchouli);
+      const prior = old.get(id);
+      const entry: Entry = {
+        id, namespace, key, source: text, patchouli, selected: true, status: 'pending',
+        ...(prior ? {
+          manual: prior.manual, pack: prior.pack, machine: prior.machine, preferred: prior.preferred,
+          formatEdited: prior.formatEdited,
+          sourceChanged: prior.source !== text || prior.sourceChanged,
+          previousSource: prior.source !== text ? prior.source : prior.previousSource,
+        } : {}),
+      };
+      entry.mod = archiveEntryValue(mod, entry, targetLocale);
+      entry.status = resolveValue(entry).origin === 'missing' ? 'pending' : 'done';
+      entries.push(entry);
+      old.delete(id);
+    }
+  }
   for (const entry of old.values()) entries.push({ ...entry, orphan: true, selected: false, status: resolveValue(entry).origin === 'missing' ? 'pending' : 'done' });
   return {
     schemaVersion: 1, id: previous?.id || crypto.randomUUID(), name: mod.info.name,
-    createdAt: previous?.createdAt || now, updatedAt: now, sourceLocale, legacyLanguage, entries,
-    namespaces: mod.namespaces, locales: mod.locales, issues, modInfo: mod.info,
+    createdAt: previous?.createdAt || now, updatedAt: now, sourceLocale, targetLocale, legacyLanguage, entries,
+    namespaces: mod.namespaces, locales: mod.locales, issues, patchouli: mod.patchouli, modInfo: mod.info,
     modFile: { name: mod.fileName, size: mod.size },
-    packFile: previous?.packFile, packMetadata: previous?.packMetadata, exportSettings: previous?.exportSettings,
+    packFile: previous?.packFile, packMetadata: previous?.packMetadata, patchouliPack: compatible?.patchouliPack, exportSettings: compatible?.exportSettings,
   };
 }
 
 export function mergePack(project: Project, pack: Archive): Project {
   const entries: Entry[] = project.entries.map(entry => {
-    const value = pack.languages[entry.namespace]?.zh_cn?.[entry.key];
+    const value = archiveEntryValue(pack, entry, targetLocaleOf(project));
     const next = { ...entry, pack: value, error: undefined };
     next.status = resolveValue(next).origin === 'missing' ? 'pending' as const : 'done' as const;
     return next;
   });
   const known = new Set(entries.map(entry => entry.id));
   for (const namespace of project.namespaces) {
-    for (const [key, value] of Object.entries(pack.languages[namespace]?.zh_cn || {})) {
+    for (const [key, value] of Object.entries(pack.languages[namespace]?.[targetLocaleOf(project)] || {})) {
       const id = entryId(namespace, key);
       if (!known.has(id)) entries.push({ id, namespace, key, source: '', pack: value, orphan: true, selected: false, status: 'done' });
     }
   }
   return {
-    ...project, entries, packFile: { name: pack.fileName, size: pack.size }, packMetadata: pack.metadata,
+    ...project, entries,
+    patchouliPack: Object.fromEntries(Object.entries(pack.patchouli || {}).filter(([path]) => patchouliPath.exec(path)?.[3] === targetLocaleOf(project))),
+    packFile: { name: pack.fileName, size: pack.size }, packMetadata: pack.metadata,
     issues: [...project.issues.filter(issue => !issue.message.startsWith('资源包：')), ...pack.issues.map(issue => ({ ...issue, message: `资源包：${issue.message}` }))],
     updatedAt: new Date().toISOString(),
   };
@@ -108,6 +138,10 @@ export function matchesOriginal(project: Project, mod: Archive): boolean {
   if (project.modFile.name !== mod.fileName || project.modFile.size !== mod.size) return false;
   if (project.modInfo.name !== mod.info.name || project.modInfo.version !== mod.info.version) return false;
   const entries = project.entries.filter(entry => !entry.orphan);
-  const count = Object.values(mod.languages).reduce((sum, languages) => sum + Object.keys(languages[project.sourceLocale] || {}).length, 0);
-  return count === entries.length && entries.every(entry => mod.languages[entry.namespace]?.[project.sourceLocale]?.[entry.key] === entry.source);
+  const count = Object.values(mod.languages).reduce((sum, languages) => sum + Object.keys(languages[project.sourceLocale] || {}).length, 0)
+    + Object.entries(mod.patchouli || {}).filter(([path]) => patchouliPath.exec(path)?.[3] === project.sourceLocale).reduce((sum, [, document]) => sum + extractPatchouliStrings(document).length, 0);
+  const documents = Object.fromEntries(Object.entries(mod.patchouli || {}).filter(([path]) => patchouliPath.exec(path)?.[3] === project.sourceLocale));
+  const savedDocuments = Object.fromEntries(Object.entries(project.patchouli || {}).filter(([path]) => patchouliPath.exec(path)?.[3] === project.sourceLocale));
+  return count === entries.length && entries.every(entry => archiveEntryValue(mod, entry, project.sourceLocale) === entry.source)
+    && JSON.stringify(savedDocuments) === JSON.stringify(documents);
 }

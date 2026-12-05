@@ -32,6 +32,7 @@ export class TranslationQueue {
     private callbacks: QueueCallbacks,
     private translate = translateOne,
     private batch = translateBatch,
+    private targetLocale = 'zh_cn',
   ) {}
 
   start(entries: Entry[]) {
@@ -117,8 +118,8 @@ export class TranslationQueue {
       }
       controller.signal.throwIfAborted();
       const results = work.items.length === 1
-        ? [{ id: work.items[0].id, translation: await this.translate(work.items[0], this.config, this.terms, this.locale, controller.signal, work.correction) }]
-        : await this.batch(work.items, this.config, this.terms, this.locale, controller.signal);
+        ? [{ id: work.items[0].id, translation: await this.translate(work.items[0], this.config, this.terms, this.locale, controller.signal, work.correction, this.targetLocale) }]
+        : await this.batch(work.items, this.config, this.terms, this.locale, controller.signal, this.targetLocale);
       controller.signal.throwIfAborted();
       const byId = new Map(results.map(result => [result.id, result]));
       for (const item of [...work.items]) {

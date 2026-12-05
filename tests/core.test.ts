@@ -36,7 +36,7 @@ it('无英文时不猜测源语言，所选语言缺失的命名空间有提示'
   const project = createProject(mod, 'ru_ru');
   expect(project.entries).toHaveLength(1);
   expect(project.issues[0].path).toBe('assets/second/lang/ru_ru.json');
-  expect(() => createProject(mod, 'zh_cn')).toThrow('中文以外');
+  expect(() => createProject(mod, 'zh_cn')).toThrow('源语言与目标语言不能相同');
 });
 
 it('解析错误、重复键和非字符串值不会静默当作正常语言', async () => {

@@ -110,7 +110,7 @@ test('跨任务记忆、原文变化不误用、清空后提示和补齐消失',
   const download = await downloadPromise;
   const location = info.outputPath('memory.json');
   await download.saveAs(location);
-  expect(JSON.parse((await readFile(location)).toString())).toEqual([record]);
+  expect(JSON.parse((await readFile(location)).toString())).toEqual([{ ...record, targetLocale: 'zh_cn' }]);
   await page.getByRole('button', { name: '关闭对话框' }).click();
   await expect(value).toHaveValue('恢复的记忆');
   await expect(page.locator('.memory-suggestion')).toContainText('恢复的记忆');
