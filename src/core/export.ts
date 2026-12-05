@@ -6,6 +6,7 @@ import { validateEntry } from './validation';
 import { legacyLangPath, parseLang, serializeLang } from './langLegacy';
 import { parseLanguageTolerant } from './tolerantJson';
 import { targetLocaleOf } from './locales';
+import { applyFtbQuestTranslations } from './ftbQuests';
 import { applyPatchouliTranslations, archiveEntryValue, patchouliTargetPath } from './patchouli';
 
 import { legacyMetadata, validateMetadata } from './versions';
@@ -14,7 +15,7 @@ export { TARGETS, defaultMetadata, validateMetadata, metadataSupports } from './
 export function exportSummary(project: Project, base?: Archive) {
   return project.entries.filter(entry => entry.selected && resolveValue(entry).origin !== 'missing').map(entry => {
     const value = resolveValue(entry).value;
-    const previous = base && archiveEntryValue(base, entry, targetLocaleOf(project));
+    const previous = entry.ftbQuest ? entry.source : base && archiveEntryValue(base, entry, targetLocaleOf(project));
     return { namespace: entry.namespace, key: entry.key, value, action: previous === undefined ? '新增' : previous === value ? '保留' : '覆盖' };
   });
 }
@@ -61,14 +62,32 @@ async function previousLanguage(base: Archive | undefined, path: string): Promis
 }
 
 export async function exportArchive(project: Project, options: ExportOptions, files: { mod?: Archive; pack?: Archive }): Promise<Uint8Array> {
-  if (options.mode !== 'jar') {
+  if (options.mode === 'new' || options.mode === 'merge') {
     const errors = validateMetadata(options.metadata);
     if (errors.length) throw new Error(errors.join('\n'));
   }
-  const selected = project.entries.filter(entry => entry.selected && resolveValue(entry).origin !== 'missing');
-  if (!selected.length) throw new Error('请至少选择一条已有译文的条目。');
+  const selected = project.entries.filter(entry => entry.selected && resolveValue(entry).origin !== 'missing'
+    && (options.mode === 'quests' ? !!entry.ftbQuest : !entry.ftbQuest));
+  if (!selected.length) throw new Error(options.mode === 'quests' ? '请至少选择一条已有译文的任务书条目。' : '请至少选择一条已有译文的语言或手册条目；任务书请使用配置 ZIP 导出。');
   const broken = selected.filter(entry => validateEntry(entry, undefined, targetLocaleOf(project)).length);
   if (broken.length) throw new Error(`选中条目有 ${broken.length} 项需要处理，请修正问题或取消选择后导出。首项：${broken[0].key}`);
+  if (options.mode === 'quests') {
+    if (selected.some(entry => entry.orphan)) throw new Error('旧版本任务书条目不能回填到当前章节，请取消选择这些条目后导出。');
+    const zip = new JSZip();
+    const chapters = new Map<string, Record<string, string>>();
+    for (const entry of selected) {
+      const location = entry.ftbQuest!;
+      if (!chapters.has(location.path)) chapters.set(location.path, Object.create(null));
+      chapters.get(location.path)![location.pointer] = resolveValue(entry).value;
+    }
+    for (const [path, translations] of chapters) {
+      const original = project.ftbQuests?.[path];
+      if (original === undefined) throw new Error(path + '：任务缺少原始章节，请重新导入任务书。');
+      try { zip.file(path, applyFtbQuestTranslations(original, translations)); }
+      catch (error) { throw new Error(path + '：' + (error as Error).message); }
+    }
+    return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+  }
   const base = options.mode === 'jar' ? files.mod : options.mode === 'merge' ? files.pack : undefined;
   if (options.mode === 'jar' && !base) throw new Error('需要重新选择原模组 JAR 才能改包；独立资源包不需要原包。');
   if (options.mode === 'merge' && !base) throw new Error('需要重新选择原资源包 ZIP 才能合并。');
@@ -94,7 +113,7 @@ export async function exportArchive(project: Project, options: ExportOptions, fi
   }
   // Old target-language keys remain available even when no longer in the selected source.
   if (options.mode === 'new') {
-    for (const entry of project.entries.filter(item => item.orphan && !item.patchouli)) {
+    for (const entry of project.entries.filter(item => item.orphan && !item.patchouli && !item.ftbQuest)) {
       const map = byNamespace.get(entry.namespace);
       const value = resolveValue(entry);
       if (map && value.origin !== 'missing' && !Object.hasOwn(map, entry.key)) map[entry.key] = value.value;

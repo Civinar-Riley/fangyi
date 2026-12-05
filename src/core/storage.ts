@@ -1,5 +1,6 @@
 import type { Entry, Project } from './types';
 import { validLocale } from './locales';
+import { extractFtbQuestStrings, ftbQuestKey, ftbQuestPath, type FtbQuestFiles } from './ftbQuests';
 import { patchouliKey, patchouliPath, translationEntryId, type PatchouliFiles } from './patchouli';
 
 const STORAGE_KEY = 'fangyi.project.v1';
@@ -24,6 +25,17 @@ export function restoreProject(json: string): Project {
   }
   if (!strings(value.namespaces) || !strings(value.locales) || typeof value.sourceLocale !== 'string') throw new Error('备份缺少语言或命名空间信息。');
   if (value.targetLocale !== undefined && !validLocale(value.targetLocale)) throw new Error('备份中的目标语言代码格式不正确。');
+  const ftbQuests: FtbQuestFiles = Object.create(null);
+  const questItems = new Map<string, Map<string, ReturnType<typeof extractFtbQuestStrings>[number]>>();
+  if (value.ftbQuests !== undefined) {
+    if (!object(value.ftbQuests)) throw new Error('备份中的任务书结构不正确。');
+    for (const [path, document] of Object.entries(value.ftbQuests)) {
+      if (!ftbQuestPath.test(path) || typeof document !== 'string') throw new Error('备份中的任务书文件或路径不正确。');
+      try { questItems.set(path, new Map(extractFtbQuestStrings(document).map(field => [field.pointer, field]))); }
+      catch (error) { throw new Error(path + '：' + (error as Error).message); }
+      ftbQuests[path] = document;
+    }
+  }
   const seen = new Set<string>();
   const entries: Entry[] = value.entries.map((item: unknown) => {
     if (!object(item) || typeof item.namespace !== 'string' || !/^[a-z0-9_.-]+$/.test(item.namespace) || typeof item.key !== 'string' || typeof item.source !== 'string') {
@@ -37,11 +49,21 @@ export function restoreProject(json: string): Project {
         || patchouliPath.exec(location.path)?.[1] !== item.namespace || patchouliKey(location.path, location.pointer) !== item.key) throw new Error('备份中的手册字段位置不正确。');
       patchouli = { path: location.path, pointer: location.pointer };
     }
-    const id = translationEntryId(item.namespace, item.key, patchouli);
+    let ftbQuest: Entry['ftbQuest'];
+    if (item.ftbQuest !== undefined) {
+      const location = item.ftbQuest;
+      if (!object(location) || typeof location.path !== 'string' || typeof location.pointer !== 'string' || patchouli || item.namespace !== 'ftbquests') throw new Error('备份中的任务书字段位置不正确。');
+      const field = questItems.get(location.path)?.get(location.pointer);
+      if (!ftbQuestPath.test(location.path) || !location.pointer.startsWith('/') || !item.key.startsWith(ftbQuestKey(location.path, ''))) throw new Error('备份中的任务书字段位置不正确。');
+      if (item.orphan !== true && (!field || ftbQuestKey(location.path, field.key) !== item.key || field.text !== item.source)) throw new Error('备份中的任务书文本与原字段不一致，请使用完整任务备份。');
+      ftbQuest = { path: location.path, pointer: location.pointer };
+    }
+    if (item.kubejs === true && (patchouli || ftbQuest)) throw new Error('备份中的内容类型不正确。');
+    const id = translationEntryId(item.namespace, item.key, patchouli, ftbQuest);
     if (seen.has(id)) throw new Error(`备份中有重复条目：${item.namespace} / ${item.key}`);
     seen.add(id);
     const entry: Entry = {
-      id, namespace: item.namespace, key: item.key, source: item.source, ...(patchouli ? { patchouli } : {}), selected: item.selected !== false,
+      id, namespace: item.namespace, key: item.key, source: item.source, ...(patchouli ? { patchouli } : {}), ...(ftbQuest ? { ftbQuest } : {}), ...(item.kubejs === true ? { kubejs: true } : {}), selected: item.selected !== false,
       status: ['pending', 'done', 'error'].includes(String(item.status)) ? item.status as Entry['status'] : 'pending',
     };
     for (const field of ['mod', 'pack', 'machine', 'manual', 'personal-dict', 'community-dict', 'memory', 'personalDictName', 'communityDictName', 'error', 'previousSource'] as const) {
@@ -59,12 +81,13 @@ export function restoreProject(json: string): Project {
     ...(typeof value.legacyLanguage === 'boolean' ? { legacyLanguage: value.legacyLanguage } : {}),
     namespaces: [...value.namespaces], locales: [...value.locales], entries,
     patchouli: patchouliFiles(value.patchouli), patchouliPack: patchouliFiles(value.patchouliPack),
+    ftbQuests: Object.keys(ftbQuests).length ? ftbQuests : undefined,
     modInfo: { name: text(value.modInfo.name), version: text(value.modInfo.version), minecraft: text(value.modInfo.minecraft), loader: text(value.modInfo.loader) },
     modFile: descriptor(value.modFile),
     packFile: object(value.packFile) ? descriptor(value.packFile) : undefined,
     packMetadata: object(value.packMetadata) ? value.packMetadata : undefined,
     exportSettings: object(value.exportSettings) ? {
-      mode: ['new', 'merge', 'jar'].includes(String(value.exportSettings.mode)) ? value.exportSettings.mode as 'new' | 'merge' | 'jar' : 'new',
+      mode: ['new', 'merge', 'jar', 'quests'].includes(String(value.exportSettings.mode)) ? value.exportSettings.mode as 'new' | 'merge' | 'jar' | 'quests' : 'new',
       fileName: text(value.exportSettings.fileName), target: text(value.exportSettings.target), metadataText: text(value.exportSettings.metadataText),
       icon: value.exportSettings.icon === null ? null : typeof value.exportSettings.icon === 'string' && value.exportSettings.icon.startsWith('data:image/png;base64,') ? value.exportSettings.icon : undefined,
     } : undefined,

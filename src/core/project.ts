@@ -1,6 +1,7 @@
 import type { Archive, Entry, Origin, Project } from './types';
-import { entryId } from './archives';
+import { entryId, sourceLocales } from './archives';
 import { targetLocaleOf, validLocale } from './locales';
+import { extractFtbQuestStrings, ftbQuestKey } from './ftbQuests';
 import { archiveEntryValue, extractPatchouliStrings, patchouliKey, patchouliPath, translationEntryId } from './patchouli';
 
 export function resolveValue(entry: Entry): { value: string; origin: Origin; dictName?: string } {
@@ -18,7 +19,7 @@ export function resolveValue(entry: Entry): { value: string; origin: Origin; dic
 export function createProject(mod: Archive, sourceLocale: string, previous?: Project, targetLocale = previous ? targetLocaleOf(previous) : 'zh_cn'): Project {
   if (!validLocale(targetLocale)) throw new Error('目标语言代码格式不正确。');
   if (sourceLocale === targetLocale) throw new Error('源语言与目标语言不能相同，请选择另一种语言。');
-  if (!mod.locales.includes(sourceLocale)) throw new Error('模组没有这个源语言，请从发现的语言中选择。');
+  if (!sourceLocales(mod).includes(sourceLocale)) throw new Error('模组没有这个源语言，请从发现的语言中选择。');
   const now = new Date().toISOString();
   const namespaces = new Set(mod.namespaces);
   const legacyLanguage = Object.values(mod.zip.files).some(file => {
@@ -41,6 +42,7 @@ export function createProject(mod: Archive, sourceLocale: string, previous?: Pro
       const prior = old.get(id);
       const entry: Entry = {
         id, namespace, key, source: value, mod: translated[key], selected: true, status: 'pending',
+        ...(mod.kubejs?.[namespace]?.[sourceLocale]?.includes(key) ? { kubejs: true } : {}),
         ...(prior ? {
           manual: prior.manual,
           pack: prior.pack,
@@ -95,11 +97,31 @@ export function createProject(mod: Archive, sourceLocale: string, previous?: Pro
       old.delete(id);
     }
   }
+  for (const [path, document] of Object.entries(mod.ftbQuests || {})) {
+    for (const item of extractFtbQuestStrings(document)) {
+      const ftbQuest = { path, pointer: item.pointer };
+      const key = ftbQuestKey(path, item.key);
+      const namespace = 'ftbquests';
+      const id = translationEntryId(namespace, key, undefined, ftbQuest);
+      const prior = old.get(id);
+      const entry: Entry = {
+        id, namespace, key, source: item.text, ftbQuest, selected: true, status: 'pending',
+        ...(prior ? {
+          manual: prior.manual, machine: prior.machine, formatEdited: prior.formatEdited,
+          sourceChanged: prior.source !== item.text || prior.sourceChanged,
+          previousSource: prior.source !== item.text ? prior.source : prior.previousSource,
+        } : {}),
+      };
+      entry.status = resolveValue(entry).origin === 'missing' ? 'pending' : 'done';
+      entries.push(entry);
+      old.delete(id);
+    }
+  }
   for (const entry of old.values()) entries.push({ ...entry, orphan: true, selected: false, status: resolveValue(entry).origin === 'missing' ? 'pending' : 'done' });
   return {
     schemaVersion: 1, id: previous?.id || crypto.randomUUID(), name: mod.info.name,
     createdAt: previous?.createdAt || now, updatedAt: now, sourceLocale, targetLocale, legacyLanguage, entries,
-    namespaces: mod.namespaces, locales: mod.locales, issues, patchouli: mod.patchouli, modInfo: mod.info,
+    namespaces: mod.namespaces, locales: sourceLocales(mod), issues, patchouli: mod.patchouli, ftbQuests: mod.ftbQuests, modInfo: mod.info,
     modFile: { name: mod.fileName, size: mod.size },
     packFile: previous?.packFile, packMetadata: previous?.packMetadata, patchouliPack: compatible?.patchouliPack, exportSettings: compatible?.exportSettings,
   };
@@ -138,10 +160,18 @@ export function matchesOriginal(project: Project, mod: Archive): boolean {
   if (project.modFile.name !== mod.fileName || project.modFile.size !== mod.size) return false;
   if (project.modInfo.name !== mod.info.name || project.modInfo.version !== mod.info.version) return false;
   const entries = project.entries.filter(entry => !entry.orphan);
+  const questTexts = new Map(Object.entries(mod.ftbQuests || {}).map(([path, document]) => [path, new Map(extractFtbQuestStrings(document).map(item => [item.pointer, item.text]))]));
   const count = Object.values(mod.languages).reduce((sum, languages) => sum + Object.keys(languages[project.sourceLocale] || {}).length, 0)
-    + Object.entries(mod.patchouli || {}).filter(([path]) => patchouliPath.exec(path)?.[3] === project.sourceLocale).reduce((sum, [, document]) => sum + extractPatchouliStrings(document).length, 0);
+    + Object.entries(mod.patchouli || {}).filter(([path]) => patchouliPath.exec(path)?.[3] === project.sourceLocale).reduce((sum, [, document]) => sum + extractPatchouliStrings(document).length, 0)
+    + [...questTexts.values()].reduce((sum, texts) => sum + texts.size, 0);
   const documents = Object.fromEntries(Object.entries(mod.patchouli || {}).filter(([path]) => patchouliPath.exec(path)?.[3] === project.sourceLocale));
   const savedDocuments = Object.fromEntries(Object.entries(project.patchouli || {}).filter(([path]) => patchouliPath.exec(path)?.[3] === project.sourceLocale));
-  return count === entries.length && entries.every(entry => archiveEntryValue(mod, entry, project.sourceLocale) === entry.source)
+  const questFiles = mod.ftbQuests || {};
+  const savedQuestFiles = project.ftbQuests || {};
+  const sameQuests = Object.keys(questFiles).length === Object.keys(savedQuestFiles).length
+    && Object.entries(questFiles).every(([path, text]) => savedQuestFiles[path] === text);
+  return sameQuests && count === entries.length && entries.every(entry => (entry.ftbQuest
+    ? questTexts.get(entry.ftbQuest.path)?.get(entry.ftbQuest.pointer)
+    : archiveEntryValue(mod, entry, project.sourceLocale)) === entry.source)
     && JSON.stringify(savedDocuments) === JSON.stringify(documents);
 }

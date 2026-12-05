@@ -1,5 +1,6 @@
 import type JSZip from 'jszip';
 import type { ArchiveIssue, Entry } from './types';
+import { extractFtbQuestStrings, type FtbQuestFiles, type FtbQuestLocation } from './ftbQuests';
 
 export interface PatchouliLocation { path: string; pointer: string }
 export type PatchouliFiles = Record<string, Record<string, unknown>>;
@@ -67,11 +68,15 @@ export function patchouliKey(path: string, pointer: string): string {
   return `patchouli_books/${match[2]}/${match[4]}/${match[5]}#${pointer}`;
 }
 
-export function translationEntryId(namespace: string, key: string, location?: PatchouliLocation): string {
-  return JSON.stringify(location ? [namespace, 'patchouli', key] : [namespace, key]);
+export function translationEntryId(namespace: string, key: string, location?: PatchouliLocation, quest?: FtbQuestLocation): string {
+  return JSON.stringify(quest ? [namespace, 'ftbquests', key] : location ? [namespace, 'patchouli', key] : [namespace, key]);
 }
 
-export function archiveEntryValue(archive: { languages: Record<string, Record<string, Record<string, string>>>; patchouli?: PatchouliFiles }, entry: Entry, locale: string): string | undefined {
+export function archiveEntryValue(archive: { languages: Record<string, Record<string, Record<string, string>>>; patchouli?: PatchouliFiles; ftbQuests?: FtbQuestFiles }, entry: Entry, locale: string): string | undefined {
+  if (entry.ftbQuest) {
+    const document = archive.ftbQuests?.[entry.ftbQuest.path];
+    return document === undefined ? undefined : extractFtbQuestStrings(document).find(item => item.pointer === entry.ftbQuest!.pointer)?.text;
+  }
   return entry.patchouli
     ? patchouliText(archive.patchouli?.[patchouliTargetPath(entry.patchouli.path, locale)], entry.patchouli.pointer)
     : archive.languages[entry.namespace]?.[locale]?.[entry.key];

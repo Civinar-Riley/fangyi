@@ -1,5 +1,6 @@
 import type JSZip from 'jszip';
 import type { PatchouliFiles, PatchouliLocation } from './patchouli';
+import type { FtbQuestFiles, FtbQuestLocation } from './ftbQuests';
 
 export type Origin = 'manual' | 'pack' | 'mod' | 'personal-dict' | 'community-dict' | 'memory' | 'machine' | 'missing';
 export interface Entry {
@@ -8,6 +9,8 @@ export interface Entry {
   key: string;
   source: string;
   patchouli?: PatchouliLocation;
+  ftbQuest?: FtbQuestLocation;
+  kubejs?: boolean;
   mod?: string;
   pack?: string;
   machine?: string;
@@ -35,7 +38,9 @@ export interface Archive {
   fileName: string;
   size: number;
   languages: Record<string, Record<string, Record<string, string>>>;
+  kubejs?: Record<string, Record<string, string[]>>;
   patchouli?: PatchouliFiles;
+  ftbQuests?: FtbQuestFiles;
   issues: ArchiveIssue[];
   locales: string[];
   namespaces: string[];
@@ -56,16 +61,17 @@ export interface Project {
   namespaces: string[];
   locales: string[];
   patchouli?: PatchouliFiles;
+  ftbQuests?: FtbQuestFiles;
   issues: ArchiveIssue[];
   modInfo: ModInfo;
   modFile: { name: string; size: number };
   packFile?: { name: string; size: number };
   packMetadata?: Record<string, unknown>;
   patchouliPack?: PatchouliFiles;
-  exportSettings?: { mode: 'new' | 'merge' | 'jar'; fileName: string; target: string; metadataText: string; icon?: string | null };
+  exportSettings?: { mode: 'new' | 'merge' | 'jar' | 'quests'; fileName: string; target: string; metadataText: string; icon?: string | null };
 }
 export interface ExportOptions {
-  mode: 'new' | 'merge' | 'jar';
+  mode: 'new' | 'merge' | 'jar' | 'quests';
   metadata: Record<string, unknown>;
   icon?: Uint8Array | null;
 }
