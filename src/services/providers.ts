@@ -5,7 +5,7 @@ import type { ServiceConfig } from '../core/types';
 export const INDEX_DEFAULT: ServiceConfig = {
   preset: 'index', baseUrl: 'https://index-translate.bilibili.com/v1',
   model: 'Index-Translate-35B-A3B', apiKey: '', rememberKey: false,
-  relay: false, relayOwnsKey: false, temperature: 0.2,
+  relay: false, relayOwnsKey: false, temperature: 0.2, concurrency: 3, batchSize: 1,
 };
 
 export interface ProviderPreset {

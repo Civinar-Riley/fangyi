@@ -75,6 +75,10 @@ export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
   const [dragging, setDragging] = useState(false);
   const [queueState, setQueueState] = useState<QueueState>('idle');
+  const [retryAt, setRetryAt] = useState(0);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const translationActive = queueState === 'running' || queueState === 'cooldown' || queueState === 'paused';
+  const translationSending = queueState === 'running' || queueState === 'cooldown';
   const [confirmation, setConfirmation] = useState<{ entries: Entry[]; replace: boolean; projectId: string; revisions: Map<string, number> }>();
   const queue = useRef<TranslationQueue | undefined>(undefined);
   const revisions = useRef(new Map<string, number>());
@@ -129,6 +133,13 @@ export default function App() {
   useEffect(() => { if (!notice) return; const id = setTimeout(() => setNotice(''), 6500); return () => clearTimeout(id); }, [notice]);
   useEffect(() => { setSlow(false); if (!busy) return; const id = setTimeout(() => setSlow(true), 15000); return () => clearTimeout(id); }, [busy]);
   useEffect(() => () => queue.current?.cancel(), []);
+  useEffect(() => {
+    if (queueState !== 'cooldown') { setCooldownSeconds(0); return; }
+    const update = () => setCooldownSeconds(Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)));
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [queueState, retryAt]);
 
   const remember = (entry: Entry, target: string, kind: 'manual' | 'machine') => {
     if (!libraries.current.memory || !projectRef.current || entry.orphan || !target.trim()) return;
@@ -235,7 +246,7 @@ export default function App() {
     if (!items.length) { setNotice('当前范围没有需要翻译的条目。'); return; }
     try { endpoint(config); if (!config.model.trim()) throw new Error('请先填写模型名称。'); }
     catch (e) { setError((e as Error).message); setModal('service'); return; }
-    if (queueState === 'running' || queueState === 'paused') { setNotice('请先完成或取消当前翻译任务，再开始新的范围。'); return; }
+    if (translationActive) { setNotice('请先完成或取消当前翻译任务，再开始新的范围。'); return; }
     setConfirmation({ entries: items.map(entry => ({ ...entry })), replace, projectId: projectRef.current!.id, revisions: new Map(items.map(entry => [entry.id, revisions.current.get(entry.id) || 0])) });
   };
   const applyTrial = (results: TrialResult[]) => {
@@ -257,9 +268,9 @@ export default function App() {
     const id = projectRef.current.id;
     const snapshots = confirmation.revisions;
     const replace = confirmation.replace;
-    const patch = (item: Entry, changes: Partial<Entry>) => { if (projectRef.current?.id === id) commit(current => ({ ...current, entries: current.entries.map(entry => entry.id === item.id ? { ...entry, ...changes } : entry) })); };
-    queue.current = new TranslationQueue({ ...config }, glossary.map(term => ({ ...term })), projectRef.current.sourceLocale, {
-      canWrite: item => projectRef.current?.id === id && (revisions.current.get(item.id) || 0) === snapshots.get(item.id),
+    const patch = (item: Entry, changes: Partial<Entry>) => { if (queue.current === currentQueue && projectRef.current?.id === id) commit(current => ({ ...current, entries: current.entries.map(entry => entry.id === item.id ? { ...entry, ...changes } : entry) })); };
+    const currentQueue: TranslationQueue = new TranslationQueue({ ...config }, glossary.map(term => ({ ...term })), projectRef.current.sourceLocale, {
+      canWrite: item => queue.current === currentQueue && projectRef.current?.id === id && (revisions.current.get(item.id) || 0) === snapshots.get(item.id),
       onStart: item => patch(item, { status: 'running', error: undefined }),
       onSuccess: (item, translation) => { remember(item, translation, 'machine'); patch(item, { machine: translation, ...(replace ? { manual: undefined, preferred: 'machine' as const } : {}), status: 'done', error: undefined, sourceChanged: false, previousSource: undefined }); },
       onError: (item, message) => patch(item, { status: 'error', error: message }),
@@ -267,9 +278,11 @@ export default function App() {
         const current = projectRef.current?.entries.find(entry => entry.id === item.id);
         if (current?.status === 'running') patch(item, { status: resolveValue(current).origin === 'missing' ? 'pending' : 'done', error: undefined });
       },
-      onState: state => { setQueueState(state); if (state === 'complete') setNotice('本轮翻译已结束。请查看校对结果及问题条目。'); },
+      onState: (state, nextRetryAt) => { if (queue.current !== currentQueue) return; setQueueState(state); setRetryAt(nextRetryAt || 0); if (state === 'complete') setNotice('本轮翻译已结束。请查看校对结果及问题条目。'); },
+      onBatchFallback: () => { if (queue.current === currentQueue) setNotice('服务返回的批量格式无法对应条目，本轮已改为逐条翻译。'); },
     });
-    queue.current.start(entries);
+    queue.current = currentQueue;
+    currentQueue.start(entries);
     setConfirmation(undefined);
   };
   const switchService = (next: ServiceConfig) => {
@@ -284,7 +297,7 @@ export default function App() {
     <input ref={backupInput} type="file" accept=".json" aria-label="恢复任务备份" className="sr-only" onChange={event => void importBackup(event.target.files?.[0])}/>
     <aside className="sidebar"><div className="sidebar-content"><a className="brand" href="#" onClick={event => event.preventDefault()} aria-label="方译首页"><span className="brand-mark"><Cube small/></span><span><strong>方译<span className="brand-dot">.</span></strong><small>MOD LOCALIZER</small></span></a>
       <div className="workspace-label">我的工作空间</div><nav aria-label="主要功能"><button className="nav-item active" onClick={() => { setModal(null); document.querySelector('main')?.scrollIntoView({ behavior: 'smooth' }); }}><LayoutGrid size={18}/>汉化工作台<span className="nav-indicator"/></button><button className="nav-item" onClick={() => setModal('service')}><Settings2 size={18}/>翻译服务<ChevronRight size={14}/></button><button className="nav-item" onClick={() => setModal('glossary')}><Languages size={18}/>术语表<span className="nav-count">{glossary.length}</span></button><button className="nav-item" onClick={() => setModal('references')}><Database size={18}/>词典与记忆<ChevronRight size={14}/></button><button className="nav-item" onClick={() => setModal('help')}><BookOpen size={18}/>使用指南</button></nav>
-      <div className="sidebar-project"><div className="workspace-label">当前任务</div>{project ? <><div className="sidebar-file"><FileArchive size={17}/><div><strong title={project.name}>{project.name}</strong><small>{project.modInfo.version} · {project.sourceLocale} → zh_cn</small></div></div><div className="sidebar-progress"><span style={{ width: `${stats.coverage}%` }}/></div><div className="sidebar-progress-label"><span>中文可导出率</span><b>{stats.coverage}%</b></div></> : <p className="sidebar-empty">导入一个模组，<br/>开始你的第一份汉化。</p>}<button className="new-task" disabled={!!busy || queueState === 'running'} onClick={() => modInput.current?.click()}><Plus size={15}/>{project ? '导入 / 更新模组' : '导入模组 JAR'}</button></div>
+      <div className="sidebar-project"><div className="workspace-label">当前任务</div>{project ? <><div className="sidebar-file"><FileArchive size={17}/><div><strong title={project.name}>{project.name}</strong><small>{project.modInfo.version} · {project.sourceLocale} → zh_cn</small></div></div><div className="sidebar-progress"><span style={{ width: `${stats.coverage}%` }}/></div><div className="sidebar-progress-label"><span>中文可导出率</span><b>{stats.coverage}%</b></div></> : <p className="sidebar-empty">导入一个模组，<br/>开始你的第一份汉化。</p>}<button className="new-task" disabled={!!busy || translationSending} onClick={() => modInput.current?.click()}><Plus size={15}/>{project ? '导入 / 更新模组' : '导入模组 JAR'}</button></div>
       </div><div className="sidebar-bottom"><div className="local-note"><ShieldCheck size={19}/><div><strong>文件留在你的浏览器</strong><span>只有确认的文字会发往翻译服务</span></div></div><button className="text-button muted" onClick={() => setModal('clear')}><Trash2 size={13}/>清理本机记录</button><span className="version">方译 0.1 · Java 版模组</span></div>
     </aside>
     <div className="main-shell"><header className="topbar"><div className="breadcrumbs"><Boxes size={16}/><span>我的工作台</span><ChevronRight size={13}/><strong>{project ? project.name : '新建汉化任务'}</strong></div><div className="topbar-right"><span className={`save-status ${saveError ? 'warning' : ''}`}><span/>{saveError ? '保存失败' : project ? savedAt ? `已保存 ${savedAt}` : '正在保存…' : '本机处理'}</span><a className="repo-link" href="https://github.com/Civinar-Riley/fangyi" target="_blank" rel="noopener noreferrer" aria-label="打开 GitHub 仓库（新标签页）" title="打开 GitHub 仓库（新标签页）"><Github size={17}/><span>GitHub</span></a><button className="icon-button theme-toggle" aria-label={theme === 'light' ? '切换到暗色主题' : '切换到亮色主题'} title={theme === 'light' ? '切换到暗色主题' : '切换到亮色主题'} onClick={toggleTheme}>{theme === 'light' ? <Moon size={18}/> : <Sun size={18}/>}</button><button className="icon-button" aria-label="打开使用指南" onClick={() => setModal('help')}><CircleHelp size={19}/></button></div></header>
@@ -304,10 +317,10 @@ export default function App() {
       </div> : <>
         {!mod && <div className="restore-banner"><Database size={19}/><div><strong>已恢复本机任务，文字和修改都在。</strong><p>独立资源包可直接导出；若要改包或合并，请重新选择原 JAR / ZIP 并核对。</p></div><button className="button small" onClick={() => modInput.current?.click()}>重新选择原 JAR</button></div>}
         <section className="stats-row" data-od-id="project-coverage" aria-label="语言覆盖情况">{[[stats.total, '源语言条目', `${project.namespaces.length} 个命名空间`], [stats.done, '可导出的中文', `${stats.coverage}% 通过条目检查`], [stats.missing, '等待补译', '已有中文优先保留'], [stats.issues, '需要处理', '必须处理或建议复核']].map(([number, label, hint]) => <div key={label} className="stat"><span>{label}</span><strong>{Number(number).toLocaleString()}</strong><small>{hint}</small></div>)}</section>
-        <section className="project-tools" data-od-id="project-files"><div className="file-chips"><span className="file-chip" title={project.modFile.name}><FileArchive size={15}/>{project.modFile.name}{mod && <Check size={13}/>}</span>{project.packFile && <span className="file-chip" title={project.packFile.name}><LayersIcon/>{project.packFile.name}{pack && <Check size={13}/>}</span>}</div><div className="project-file-actions"><label className="source-select">源语言<select aria-label="选择源语言" disabled={!mod || queueState === 'running' || queueState === 'paused'} value={project.sourceLocale} onChange={event => { if (mod) acceptMod(mod, event.target.value, true); }}>{project.locales.filter(locale => locale !== 'zh_cn').map(locale => <option key={locale}>{locale}</option>)}</select></label><button className="button small" disabled={!!busy || queueState === 'running'} onClick={() => packInput.current?.click()}><Plus size={14}/>{project.packFile ? pack ? '更换资源包' : '重选原资源包' : '导入已有资源包'}</button></div></section>
+        <section className="project-tools" data-od-id="project-files"><div className="file-chips"><span className="file-chip" title={project.modFile.name}><FileArchive size={15}/>{project.modFile.name}{mod && <Check size={13}/>}</span>{project.packFile && <span className="file-chip" title={project.packFile.name}><LayersIcon/>{project.packFile.name}{pack && <Check size={13}/>}</span>}</div><div className="project-file-actions"><label className="source-select">源语言<select aria-label="选择源语言" disabled={!mod || translationActive} value={project.sourceLocale} onChange={event => { if (mod) acceptMod(mod, event.target.value, true); }}>{project.locales.filter(locale => locale !== 'zh_cn').map(locale => <option key={locale}>{locale}</option>)}</select></label><button className="button small" disabled={!!busy || translationSending} onClick={() => packInput.current?.click()}><Plus size={14}/>{project.packFile ? pack ? '更换资源包' : '重选原资源包' : '导入已有资源包'}</button></div></section>
         {project.issues.length > 0 && <details className="archive-issues"><summary>{project.issues.length} 项文件识别提示 · 查看具体路径</summary>{project.issues.map((issue, i) => <p key={i}><code>{issue.path}</code><span>{issue.message}</span></p>)}</details>}
-        <section className="translation-bar" data-od-id="translation-task"><div className="translation-service"><span className="service-symbol"><Sparkles size={19}/></span><div><button className="service-title" onClick={() => setModal('service')}>{providerName(config)}<ChevronRight size={14}/></button><small>{queueState === 'running' ? '正在逐条翻译，已完成内容会自动保存' : queueState === 'paused' ? '已暂停，成功结果和人工修改保持不变' : `${config.model || '请先配置模型'} · ${config.relay ? '自建中转' : '直接连接服务'}`}</small></div></div><div className="translation-actions">{queueState === 'running' || queueState === 'paused' ? <><button className="button small" onClick={() => queueState === 'running' ? queue.current?.pause() : queue.current?.resume()}>{queueState === 'running' ? <Pause size={14}/> : <Play size={14}/>}{queueState === 'running' ? '暂停' : '继续'}</button><button className="button small" onClick={() => { queue.current?.cancel(); setNotice('已取消剩余任务，成功结果与人工修改已保留。'); }}><Square size={12}/>取消剩余</button></> : <><button className="text-button" disabled={!project.entries.some(entry => entry.selected && entry.status === 'error')} onClick={() => prepareTranslation(project.entries.filter(entry => entry.selected && entry.status === 'error'), false)}><RotateCcw size={14}/>重试失败项</button><button className="button primary small" disabled={!activeEntries.some(entry => entry.selected && resolveValue(entry).origin === 'missing')} onClick={() => prepareTranslation(activeEntries.filter(entry => entry.selected && resolveValue(entry).origin === 'missing'))}><Sparkles size={15}/>补译选中的缺项</button></>}</div></section>
-        {(queueState === 'running' || queueState === 'paused' || queueState === 'complete') && <div className="task-progress"><div><span style={{ width: `${stats.coverage}%` }}/></div><p><b>{stats.done} / {stats.total}</b> 条中文通过检查{stats.issues > 0 && ` · ${stats.issues} 条待处理`}{queueState === 'paused' && ' · 已暂停'}{queueState === 'complete' && ' · 本轮结束'}</p></div>}
+        <section className="translation-bar" data-od-id="translation-task"><div className="translation-service"><span className="service-symbol"><Sparkles size={19}/></span><div><button className="service-title" onClick={() => setModal('service')}>{providerName(config)}<ChevronRight size={14}/></button><small>{queueState === 'cooldown' ? `服务限流，等待 ${cooldownSeconds} 秒后自动继续` : queueState === 'running' ? `最多 ${config.concurrency} 个请求同时翻译，已完成内容会自动保存` : queueState === 'paused' ? '已暂停，成功结果和人工修改保持不变' : `${config.model || '请先配置模型'} · ${config.relay ? '自建中转' : '直接连接服务'}`}</small></div></div><div className="translation-actions">{translationActive ? <><button className="button small" onClick={() => translationSending ? queue.current?.pause() : queue.current?.resume()}>{translationSending ? <Pause size={14}/> : <Play size={14}/>}{translationSending ? '暂停' : '继续'}</button><button className="button small" onClick={() => { queue.current?.cancel(); setNotice('已取消剩余任务，成功结果与人工修改已保留。'); }}><Square size={12}/>取消剩余</button></> : <><button className="text-button" disabled={!project.entries.some(entry => entry.selected && entry.status === 'error')} onClick={() => prepareTranslation(project.entries.filter(entry => entry.selected && entry.status === 'error'), false)}><RotateCcw size={14}/>重试失败项</button><button className="button primary small" disabled={!activeEntries.some(entry => entry.selected && resolveValue(entry).origin === 'missing')} onClick={() => prepareTranslation(activeEntries.filter(entry => entry.selected && resolveValue(entry).origin === 'missing'))}><Sparkles size={15}/>补译选中的缺项</button></>}</div></section>
+        {(translationActive || queueState === 'complete') && <div className="task-progress"><div><span style={{ width: `${stats.coverage}%` }}/></div><p><b>{stats.done} / {stats.total}</b> 条中文通过检查{stats.issues > 0 && ` · ${stats.issues} 条待处理`}{queueState === 'cooldown' && ` · 等待 ${cooldownSeconds} 秒后自动继续`}{queueState === 'paused' && ' · 已暂停'}{queueState === 'complete' && ' · 本轮结束'}</p></div>}
         <Editor project={project} terms={glossary} onEntry={updateEntry} onBulk={updateBulk} onTranslate={entries => prepareTranslation(entries, true)} onHelp={() => setModal('help')}/>
       </>}
       <footer className="workspace-footer"><span><HardDrive size={14}/>本机文件处理</span><span><Globe2 size={14}/>翻译接收方由你确认</span><button className="text-button" onClick={() => setModal('help')}>支持范围与使用帮助<ArrowRight size={13}/></button></footer>

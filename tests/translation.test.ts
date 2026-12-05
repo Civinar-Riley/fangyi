@@ -161,6 +161,7 @@ function callbacks() {
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('任务队列', () => {
+  const serial = { ...INDEX_DEFAULT, concurrency: 1 };
   it('暂停与继续保留成功项，不重复翻译已完成项', async () => {
     const cb = callbacks();
     let queue: TranslationQueue;
@@ -168,7 +169,7 @@ describe('任务队列', () => {
       if (item.id === 'one') queue.pause();
       return '已储存：%s / %s';
     });
-    queue = new TranslationQueue(INDEX_DEFAULT, [], 'en_us', cb, translate);
+    queue = new TranslationQueue(serial, [], 'en_us', cb, translate);
     queue.start([entry('one'), entry('two')]);
     await tick();
     expect(cb.onState).toHaveBeenCalledWith('paused');
@@ -185,7 +186,7 @@ describe('任务队列', () => {
     let queue: TranslationQueue;
     const translate = vi.fn(async () => '已储存：%s / %s');
     cb.onSuccess.mockImplementation(() => queue.cancel());
-    queue = new TranslationQueue(INDEX_DEFAULT, [], 'en_us', cb, translate);
+    queue = new TranslationQueue(serial, [], 'en_us', cb, translate);
     queue.start([entry('one'), entry('two')]);
     await tick();
     expect(translate).toHaveBeenCalledTimes(1);
@@ -197,7 +198,7 @@ describe('任务队列', () => {
     const cb = callbacks();
     const mock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
     vi.stubGlobal('fetch', mock);
-    const queue = new TranslationQueue({ ...INDEX_DEFAULT, preset, baseUrl: 'http://localhost:11434/v1', model: 'installed-model' }, [], 'en_us', cb);
+    const queue = new TranslationQueue({ ...serial, preset, baseUrl: 'http://localhost:11434/v1', model: 'installed-model' }, [], 'en_us', cb);
     queue.start([entry('one'), entry('two')]);
     await tick();
     expect(mock).toHaveBeenCalledTimes(1);
@@ -205,15 +206,22 @@ describe('任务队列', () => {
     expect(cb.onError).toHaveBeenCalledWith(expect.objectContaining({ id: 'one' }), expect.stringContaining('OLLAMA_ORIGINS'));
   });
 
-  it('限流后暂停，不继续发送后面的文字', async () => {
-    const cb = callbacks();
-    const translate = vi.fn(async () => { throw new Error('服务限流（429）'); });
-    const queue = new TranslationQueue(INDEX_DEFAULT, [], 'en_us', cb, translate);
-    queue.start([entry('one'), entry('two')]);
-    await tick();
-    expect(translate).toHaveBeenCalledTimes(1);
-    expect(cb.onState).toHaveBeenLastCalledWith('paused');
-    expect(cb.onError).toHaveBeenCalledWith(expect.objectContaining({ id: 'one' }), '服务限流（429）');
+  it('限流后等待15秒，自动重试并保留后续文字', async () => {
+    vi.useFakeTimers();
+    try {
+      const cb = callbacks();
+      const translate = vi.fn().mockRejectedValueOnce(new Error('服务限流（429）')).mockResolvedValue('已储存：%s / %s');
+      const queue = new TranslationQueue(serial, [], 'en_us', cb, translate);
+      queue.start([entry('one'), entry('two')]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(translate).toHaveBeenCalledTimes(1);
+      expect(cb.onState).toHaveBeenLastCalledWith('cooldown', Date.now() + 15000);
+      expect(cb.onError).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(translate).toHaveBeenCalledTimes(3);
+      expect(cb.onSuccess).toHaveBeenCalledTimes(2);
+      expect(cb.onState).toHaveBeenLastCalledWith('complete');
+    } finally { vi.useRealTimers(); }
   });
 
   it.each([true, false])('自动修正期间人工修改后，修正结果或错误都不覆盖人工值：%s', async success => {
@@ -229,7 +237,7 @@ describe('任务队列', () => {
         return new Promise<Response>((resolve, reject) => { finish = resolve; fail = reject; });
       });
     vi.stubGlobal('fetch', mock);
-    const queue = new TranslationQueue(INDEX_DEFAULT, effectiveTerms([]), 'en_us', cb);
+    const queue = new TranslationQueue(serial, effectiveTerms([]), 'en_us', cb);
     queue.start([{ ...entry(), source: 'Diamond' }]);
     await correcting;
     cb.canWrite.mockReturnValue(false);
@@ -246,7 +254,7 @@ describe('任务队列', () => {
     const cb = callbacks();
     let finish!: (value: string) => void;
     const translate = vi.fn(() => new Promise<string>(resolve => { finish = resolve; }));
-    const queue = new TranslationQueue(INDEX_DEFAULT, [], 'en_us', cb, translate);
+    const queue = new TranslationQueue(serial, [], 'en_us', cb, translate);
     queue.start([entry()]);
     cb.canWrite.mockReturnValue(false);
     finish('已储存：%s / %s');
@@ -258,7 +266,7 @@ describe('任务队列', () => {
     const cb = callbacks();
     let fail!: (reason: Error) => void;
     const translate = vi.fn(() => new Promise<string>((_resolve, reject) => { fail = reject; }));
-    const queue = new TranslationQueue(INDEX_DEFAULT, [], 'en_us', cb, translate);
+    const queue = new TranslationQueue(serial, [], 'en_us', cb, translate);
     queue.start([entry()]);
     cb.canWrite.mockReturnValue(false);
     fail(new Error('翻译服务暂时不可用（503）'));

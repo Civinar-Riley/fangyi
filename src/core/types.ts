@@ -73,4 +73,6 @@ export interface ServiceConfig {
   relay: boolean;
   relayOwnsKey: boolean;
   temperature: number;
+  concurrency: number;
+  batchSize: number;
 }

@@ -3,12 +3,13 @@ import { ExternalLink, KeyRound, LoaderCircle, Server, ShieldCheck } from 'lucid
 import type { GlossaryTerm, ServiceConfig } from '../core/types';
 import { endpoint } from '../services/translation';
 import { BUILTIN_TERMS, exportTerms, importTerms, parseTerms } from '../services/glossary';
-import { clearKey } from '../services/settings';
+import { clearKey, normalizeBatchSize, normalizeConcurrency } from '../services/settings';
 import { createProviderConfig, localProviderHint, probeProvider, PROVIDER_PRESETS } from '../services/providers';
 import { downloadFile, Modal } from './Modal';
 
 export function ServiceSettings({ config, onSave, onClose }: { config: ServiceConfig; onSave(config: ServiceConfig): void; onClose(): void }) {
-  const [draft, setDraft] = useState({ ...config });
+  const [draft, setDraft] = useState({ ...config, concurrency: normalizeConcurrency(config.concurrency), batchSize: normalizeBatchSize(config.batchSize, config.preset) });
+  const [batchEnabled, setBatchEnabled] = useState(normalizeBatchSize(config.batchSize, config.preset) > 1);
   const [error, setError] = useState('');
   const [show, setShow] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -28,16 +29,28 @@ export function ServiceSettings({ config, onSave, onClose }: { config: ServiceCo
   return <Modal title="翻译服务" onClose={onClose}>
     <form className="modal-body stack" onSubmit={event => {
       event.preventDefault();
-      try { endpoint(draft); if (!draft.model.trim()) throw new Error('请填写模型名称。'); onSave(draft); } catch (e) { setError((e as Error).message); }
+      try {
+        endpoint(draft);
+        if (!draft.model.trim()) throw new Error('请填写模型名称。');
+        if (!Number.isInteger(draft.concurrency) || draft.concurrency < 1 || draft.concurrency > 8) throw new Error('同时请求数须为 1–8 的整数。');
+        if (draft.preset !== 'index' && batchEnabled && (!Number.isInteger(draft.batchSize) || draft.batchSize < 20 || draft.batchSize > 50)) throw new Error('每批短句条数须为 20–50 的整数，或关闭批量翻译。');
+        onSave({ ...draft, batchSize: batchEnabled ? normalizeBatchSize(draft.batchSize, draft.preset) : 1 });
+      } catch (e) { setError((e as Error).message); }
     }}>
       <p className="muted">只把待翻译文字发给你选定的服务。模组和资源包留在浏览器中。</p>
       <div className="preset-grid service-presets">
-        {PROVIDER_PRESETS.map(preset => <button key={preset.id} type="button" className={`preset ${draft.preset === preset.id ? 'chosen' : ''}`} aria-pressed={draft.preset === preset.id} onClick={() => { resetProbe(); setDraft(createProviderConfig(preset.id)); }}><span className="preset-icon">{preset.id === 'custom' ? <KeyRound size={20}/> : <Server size={20}/>}</span><strong>{preset.name}</strong><span>{preset.description}</span></button>)}
+        {PROVIDER_PRESETS.map(preset => <button key={preset.id} type="button" className={`preset ${draft.preset === preset.id ? 'chosen' : ''}`} aria-pressed={draft.preset === preset.id} onClick={() => { resetProbe(); setBatchEnabled(false); setDraft(createProviderConfig(preset.id)); }}><span className="preset-icon">{preset.id === 'custom' ? <KeyRound size={20}/> : <Server size={20}/>}</span><strong>{preset.name}</strong><span>{preset.description}</span></button>)}
       </div>
       {draft.preset === 'index' && <div className="note"><ShieldCheck size={18}/><div>官方公共接口不要求填写密钥。免费服务可能限流，实际可用性以服务方为准。网页若无法直接访问，可明确配置自己的中转。<br/><a href="https://github.com/bilibili/Index-Translate/blob/main/README_zh.md" target="_blank" rel="noreferrer">查看官方说明 <ExternalLink size={12}/></a></div></div>}
       {hint && <div className="warning-box small">{hint}</div>}
       <label className="field">接口地址<input required type="url" placeholder="https://你的服务/v1" value={draft.baseUrl} onChange={event => { resetProbe(); setDraft(current => ({ ...current, baseUrl: event.target.value, apiKey: '', rememberKey: false })); }}/><small>填写 Base URL 或完整的 /chat/completions 地址。改变地址会清空当前密钥，避免发给另一家服务。</small></label>
       <div className="form-row"><label className="field">模型名称<input required value={draft.model} onChange={event => field('model', event.target.value)}/></label>{draft.preset !== 'index' && <label className="field narrow">温度<input type="number" min="0" max="2" step="0.1" value={draft.temperature} onChange={event => field('temperature', Number(event.target.value))}/></label>}</div>
+      <div className="form-row"><label className="field">同时请求数<input required type="number" min="1" max="8" step="1" value={draft.concurrency} onChange={event => field('concurrency', Number(event.target.value))}/><small>可设 1–8，默认 3。正式任务遇到 429 限流时，全队等待 15 秒后自动重试；等待中可暂停或取消。</small></label></div>
+      <label className="check-line"><input type="checkbox" disabled={draft.preset === 'index'} checked={batchEnabled} onChange={event => { setBatchEnabled(event.target.checked); field('batchSize', event.target.checked ? 20 : 1); }}/>一次请求翻译多条</label>
+      {draft.preset === 'index' ? <small className="muted">Index-Translate 使用单条协议，批量选项不可用；同时请求数仍然生效。</small> : <>
+        <small className="muted">默认关闭，勾选后才合并请求。长文每批最多 5 条；服务不遵守数组格式或返回的 ID 错乱时，整批自动回退逐条翻译。每条译文仍会单独校验。</small>
+        {batchEnabled && <div className="form-row"><label className="field">每批短句条数<input required type="number" min="20" max="50" step="1" value={draft.batchSize} onChange={event => field('batchSize', Number(event.target.value))}/><small>可设 20–50，开启时默认 20。</small></label></div>}
+      </>}
       <label className="check-line"><input type="checkbox" checked={draft.relay} onChange={event => { resetProbe(); setDraft(current => ({ ...current, relay: event.target.checked, relayOwnsKey: event.target.checked && current.relayOwnsKey })); }}/>这是我自行部署的中转服务</label>
       {draft.relay && <label className="check-line"><input type="checkbox" checked={draft.relayOwnsKey} onChange={event => field('relayOwnsKey', event.target.checked)}/>上游密钥由我的中转保管，网页不发送上游密钥</label>}
       {!draft.relayOwnsKey && <>

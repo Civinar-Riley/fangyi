@@ -94,7 +94,8 @@ test('四种宽度：入口、服务、术语和帮助可用', async ({ page }, 
     await expect(page.getByRole('textbox', { name: /^我的模组术语/ })).toBeVisible();
     await act(page, info, 'close-glossary', () => page.getByRole('button', { name: '关闭对话框' }).click());
     await act(page, info, `help-${width}`, () => page.getByRole('button', { name: '打开使用指南' }).click());
-    await expect(page.getByRole('dialog').getByRole('group')).toHaveCount(10);
+    await expect(page.getByRole('dialog').getByRole('group')).toHaveCount(11);
+    await expect(page.getByRole('dialog').getByText(/并发、批量与限流/, { exact: false })).toBeVisible();
     await act(page, info, 'close-help', () => page.getByRole('button', { name: '关闭对话框' }).click());
   }
 });
@@ -263,7 +264,7 @@ test('无英文时明确选择源语言，多命名空间和来源冲突不会�
   await expect(value).toHaveValue('人工优先');
 });
 
-test('Index 模拟请求：用户术语、限流暂停、继续及只重试失败项', async ({ page }, info) => {
+test('Index 模拟请求：用户术语、限流自动等候恢复且不记失败', async ({ page }, info) => {
   const calls: string[] = [];
   let limited = true;
   await page.route('**/chat/completions', async route => {
@@ -279,21 +280,31 @@ test('Index 模拟请求：用户术语、限流暂停、继续及只重试失�
     await route.fulfill({ contentType: 'application/json', body: complete(translated) });
   });
   await importSimple(page, info, { one: 'Steel', two: 'Count: %s/%s' });
+  await page.getByRole('navigation', { name: '主要功能' }).getByRole('button', { name: '翻译服务', exact: true }).click();
+  await page.getByRole('spinbutton', { name: /同时请求数/ }).fill('1');
+  await page.getByRole('button', { name: '保存服务设置' }).click();
   await act(page, info, 'terms-open', () => page.getByRole('button', { name: /^术语表/ }).click());
   await act(page, info, 'terms-edit', () => page.getByRole('textbox', { name: /^我的模组术语/ }).fill('Steel = 精钢'));
   await act(page, info, 'terms-save', () => page.getByRole('button', { name: '保存术语表' }).click());
+  await page.clock.install({ time: new Date('2030-01-01T00:00:00Z') });
+  await page.clock.pauseAt(new Date('2030-01-01T00:00:01Z'));
   await start(page, info);
-  await expect(page.getByRole('button', { name: '继续', exact: true })).toBeVisible();
-  await capture(page, info, 'rate-limited');
+  // 看到等待状态后，429 已交给队列处理，再推进冷却计时。
+  await expect(page.locator('.task-progress')).toContainText('自动继续');
+  await expect(page.locator('.translation-service small')).toContainText('限流');
+  await expect(page.getByRole('button', { name: '暂停', exact: true })).toBeVisible();
+  await capture(page, info, 'rate-limit-waiting');
   expect(calls).toEqual(['Steel']);
-  await act(page, info, 'resume-after-limit', () => page.getByRole('button', { name: '继续', exact: true }).click());
-  await expect(page.getByRole('button', { name: '重试失败项' })).toBeEnabled();
-  await act(page, info, 'retry-failed', () => page.getByRole('button', { name: '重试失败项' }).click());
-  await act(page, info, 'retry-confirmed', () => page.getByRole('button', { name: '同意发送并开始翻译' }).click());
+  await expect(page.getByRole('button', { name: '重试失败项' })).toHaveCount(0);
+  await page.clock.runFor(14000);
+  expect(calls).toEqual(['Steel']);
+  await page.clock.runFor(1000);
+  await expect(page.locator('.task-progress')).toContainText('本轮结束');
   await expect(page.getByRole('textbox', { name: '中文译文 zh_cn' })).toHaveValue('精钢');
   await expect(page.getByRole('region', { name: '语言覆盖情况' })).toContainText('100%');
-  expect(calls).toEqual(['Steel', 'Count: %s/%s', 'Steel']);
-  await capture(page, info, 'retry-complete');
+  await expect(page.getByRole('button', { name: '重试失败项' })).toBeDisabled();
+  expect(calls).toEqual(['Steel', 'Steel', 'Count: %s/%s']);
+  await capture(page, info, 'rate-limit-auto-complete');
 });
 
 test('翻译途中人工编辑、暂停、继续、取消都保留已完成内容', async ({ page }, info) => {
@@ -306,6 +317,9 @@ test('翻译途中人工编辑、暂停、继续、取消都保留已完成内�
     await route.fulfill({ contentType: 'application/json', body: complete('机器译文') }).catch(() => {});
   });
   await importSimple(page, info);
+  await page.getByRole('navigation', { name: '主要功能' }).getByRole('button', { name: '翻译服务', exact: true }).click();
+  await page.getByRole('spinbutton', { name: /同时请求数/ }).fill('1');
+  await page.getByRole('button', { name: '保存服务设置' }).click();
   await start(page, info);
   await expect.poll(() => count).toBe(1);
   await act(page, info, 'edit-during-request', () => page.getByRole('textbox', { name: '中文译文 zh_cn' }).fill('人工保留'));

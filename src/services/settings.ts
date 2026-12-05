@@ -5,6 +5,15 @@ const CONFIG_KEY = 'fangyi.service.v1';
 const KEY_KEY = '{{SECRET_vk5zm7hw}}';
 const TERMS_KEY = 'fangyi.terms.v1';
 
+export function normalizeConcurrency(value: unknown): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 8 ? value : INDEX_DEFAULT.concurrency;
+}
+
+export function normalizeBatchSize(value: unknown, preset: ServiceConfig['preset']): number {
+  if (preset === 'index') return 1;
+  return typeof value === 'number' && Number.isInteger(value) && (value === 1 || (value >= 20 && value <= 50)) ? value : INDEX_DEFAULT.batchSize;
+}
+
 export function loadConfig(): ServiceConfig {
   try {
     const saved = JSON.parse(localStorage.getItem(CONFIG_KEY) || 'null');
@@ -18,6 +27,8 @@ export function loadConfig(): ServiceConfig {
         model: typeof saved.model === 'string' ? saved.model : defaults.model,
         relay: saved.relay === true, relayOwnsKey: saved.relayOwnsKey === true,
         temperature: typeof saved.temperature === 'number' ? saved.temperature : 0.2,
+        concurrency: normalizeConcurrency(saved.concurrency),
+        batchSize: normalizeBatchSize(saved.batchSize, preset),
       } : {}),
     };
     if (!config.relayOwnsKey && typeof secret?.key === 'string' && secret.endpoint === endpoint(config)) {
@@ -30,8 +41,10 @@ export function loadConfig(): ServiceConfig {
 
 export function saveConfig(config: ServiceConfig) {
   const { preset, baseUrl, model, temperature, relay, relayOwnsKey } = config;
+  const concurrency = normalizeConcurrency(config.concurrency);
+  const batchSize = normalizeBatchSize(config.batchSize, preset);
   try {
-    localStorage.setItem(CONFIG_KEY, JSON.stringify({ preset, baseUrl, model, temperature, relay, relayOwnsKey }));
+    localStorage.setItem(CONFIG_KEY, JSON.stringify({ preset, baseUrl, model, temperature, relay, relayOwnsKey, concurrency, batchSize }));
     if (config.rememberKey && config.apiKey && !config.relayOwnsKey) localStorage.setItem(KEY_KEY, JSON.stringify({ endpoint: endpoint(config), key: config.apiKey }));
     else localStorage.removeItem(KEY_KEY);
   } catch { throw new Error('浏览器无法保存服务设置或密钥。设置在当前页面仍然有效，关闭页面后可能丢失。'); }
