@@ -181,7 +181,7 @@ fangyi/
 └── README.md              # 使用、开发和发布说明
 ```
 
-`node_modules/`、`dist/`、`.zcode/`、`测试资料/` 和本机环境配置不入库。发布分支的目录结构见 [gh-pages README](https://github.com/Civinar-Riley/fangyi/blob/gh-pages/README.md)。
+发布分支的目录结构见 [gh-pages README](https://github.com/Civinar-Riley/fangyi/blob/gh-pages/README.md)。
 
 ## ❓ 常见问题
 
