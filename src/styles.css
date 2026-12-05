@@ -132,6 +132,7 @@ button { background: none; border: none; }
 .eyebrow { color: var(--muted); font-size: 14px; font-weight: 600; letter-spacing: .13em; }
 .app-shell { min-height: 100vh; }
 .sidebar { position: fixed; inset: 0 auto 0 0; width: 216px; background: var(--sidebar); border-right: 1px solid var(--border); padding: 31px 18px 20px; display: flex; flex-direction: column; z-index: 5; }
+.sidebar-content { flex: 1; min-height: 0; width: 100%; overflow-y: auto; scrollbar-width: thin; }
 .brand { display: flex; gap: 11px; align-items: center; padding: 0 12px 31px; text-decoration: none; }
 .grass-block .grass-top { fill: var(--grass-top); }
 .grass-block .grass-light { fill: var(--grass-light); }
@@ -168,7 +169,7 @@ button { background: none; border: none; }
 .sidebar-progress > span { display: block; background: var(--progress-fill); height: 100%; transition: width 200ms; }
 .sidebar-progress-label { display: flex; justify-content: space-between; margin: 0 12px; font-size: 14px; color: var(--muted); }
 .sidebar-progress-label b { font-weight: 500; }
-.sidebar-bottom { margin-top: auto; padding: 30px 10px 0; }
+.sidebar-bottom { flex-shrink: 0; margin-top: auto; padding: 30px 10px 0; }
 .local-note { display: flex; gap: 8px; color: var(--muted); border-bottom: 1px solid var(--border); padding-bottom: 18px; margin-bottom: 14px; }
 .local-note strong { display: block; font-size: 14px; font-weight: 500; }
 .local-note span { display: block; font-size: 14px; color: var(--muted); margin-top: 3px; }
@@ -194,7 +195,7 @@ main { padding: 40px 38px 16px; max-width: 1580px; margin: 0 auto; }
 .page-heading h1 { overflow-wrap: anywhere; }
 .page-heading p { margin-top: 12px; color: var(--muted); font-size: 14px; }
 .heading-period { color: var(--accent); }
-.heading-actions { display: flex; align-items: center; gap: 9px; flex-shrink: 0; margin-bottom: 3px; }
+.heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; flex-shrink: 0; max-width: 100%; margin-bottom: 3px; }
 .button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 39px; padding: 9px 15px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; font-size: 14px; font-weight: 500; text-decoration: none; white-space: nowrap; line-height: 1.5; }
 .button:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); }
 .button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); border-radius: 3px; box-shadow: inset 0 2px var(--bevel-light), inset 0 -3px var(--bevel-dark), 0 2px 0 var(--bevel-dark); }

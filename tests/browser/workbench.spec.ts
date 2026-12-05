@@ -86,16 +86,94 @@ test('四种宽度：入口、服务、术语和帮助可用', async ({ page }, 
     await capture(page, info, `empty-${width}`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect(page.getByRole('button', { name: '选择模组文件' })).toBeVisible();
-    await act(page, info, `service-${width}`, () => page.getByRole('button', { name: '翻译服务', exact: true }).click());
+    const tools = page.getByRole('navigation', { name: width <= 768 ? '手机功能入口' : '主要功能' });
+    await act(page, info, `service-${width}`, () => tools.getByRole('button', { name: '翻译服务', exact: true }).click());
     await expect(page.getByRole('textbox', { name: '模型名称', exact: true })).toHaveValue('Index-Translate-35B-A3B');
     await act(page, info, 'close-service', () => page.getByRole('button', { name: '关闭对话框' }).click());
-    await act(page, info, `glossary-${width}`, () => page.getByRole('button', { name: /^术语表/ }).click());
+    await act(page, info, `glossary-${width}`, () => tools.getByRole('button', { name: /^术语表/ }).click());
     await expect(page.getByRole('textbox', { name: /^我的模组术语/ })).toBeVisible();
     await act(page, info, 'close-glossary', () => page.getByRole('button', { name: '关闭对话框' }).click());
     await act(page, info, `help-${width}`, () => page.getByRole('button', { name: '打开使用指南' }).click());
     await expect(page.getByRole('dialog').getByRole('group')).toHaveCount(10);
     await act(page, info, 'close-help', () => page.getByRole('button', { name: '关闭对话框' }).click());
   }
+});
+
+test('普通窗口和低高度窗口：清理入口始终可见、可点击，侧栏上部可滚动', async ({ page }, info) => {
+  const sizes = [
+    { width: 1440, height: 900 }, { width: 1366, height: 650 },
+    { width: 1280, height: 720 }, { width: 1280, height: 600 },
+    { width: 1024, height: 600 }, { width: 769, height: 600 },
+    { width: 1024, height: 480 },
+  ];
+  for (const imported of [false, true]) {
+    if (imported) await importSimple(page, info);
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      const clear = page.getByRole('button', { name: '清理本机记录', exact: true });
+      await expect(clear).toBeInViewport({ ratio: 1 });
+      const box = await clear.boundingBox();
+      expect(box!.y + box!.height).toBeLessThanOrEqual(size.height);
+      await clear.click({ timeout: 3000 });
+      await expect(page.getByRole('dialog', { name: '清理本机任务记录？' })).toBeVisible();
+      await page.getByRole('button', { name: '保留记录', exact: true }).click();
+    }
+    await page.locator('.sidebar-content').evaluate(element => { element.scrollTop = element.scrollHeight; });
+    await expect(page.getByRole('button', { name: imported ? '导入 / 更新模组' : '导入模组 JAR', exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: '清理本机记录', exact: true })).toBeInViewport({ ratio: 1 });
+    await capture(page, info, imported ? 'short-sidebar-project' : 'short-sidebar-empty');
+  }
+  await page.setViewportSize({ width: 768, height: 600 });
+  await expect(page.getByRole('button', { name: '清理本机记录', exact: true })).toBeHidden();
+  await page.getByRole('button', { name: '清理记录', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '清理本机任务记录？' })).toBeVisible();
+  await page.getByRole('button', { name: '保留记录', exact: true }).click();
+});
+
+test('取消当前任务：各宽度可见、可备份和返回，停止翻译并保留服务设置', async ({ page }, info) => {
+  await importSimple(page, info);
+  await page.getByRole('textbox', { name: '中文译文 zh_cn' }).fill('人工保留');
+  const cancel = page.getByRole('button', { name: '取消当前任务', exact: true });
+  for (const width of [1440, 1280, 1024, 769, 768, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(cancel).toBeVisible();
+    await expect(cancel).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await capture(page, info, `cancel-task-${width}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await cancel.click();
+  await expect(page.getByRole('dialog')).toContainText('移除当前工作台及浏览器保存的任务进度');
+  const backup = await download(page, info, page.getByRole('button', { name: '先下载任务备份' }), 'cancel-backup.json');
+  expect(JSON.parse(backup.toString()).entries[0].manual).toBe('人工保留');
+  await page.getByRole('button', { name: '继续当前任务', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: '中文译文 zh_cn' })).toHaveValue('人工保留');
+  await customSettings(page, info, true);
+  let release: (() => void) | undefined;
+  let requested = false;
+  await page.route('**/chat/completions', async route => {
+    requested = true;
+    const item = JSON.parse(route.request().postDataJSON().messages[1].content);
+    await new Promise<void>(resolve => { release = resolve; });
+    await route.fulfill({ contentType: 'application/json', body: complete(JSON.stringify({ id: item.id, translation: '迟到的译文' })) }).catch(() => {});
+  });
+  await start(page, info);
+  await expect.poll(() => requested).toBe(true);
+  await cancel.click();
+  await act(page, info, 'task-cancelled', () => page.getByRole('button', { name: '确认取消任务', exact: true }).click());
+  release?.();
+  await expect(page.getByRole('button', { name: '选择模组文件' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '对照编辑器' })).toHaveCount(0);
+  await expect(cancel).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('button', { name: '选择模组文件' })).toBeVisible();
+  await page.getByRole('button', { name: '翻译服务', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: '模型名称', exact: true })).toHaveValue('test-model');
+  await expect(page.getByRole('textbox', { name: /^API 密钥/ })).toHaveValue('local-test-key');
+  await page.getByRole('button', { name: '关闭对话框' }).click();
+  await importSimple(page, info, { next: 'Next task' });
+  await expect(page.locator('.entry-list tbody tr')).toHaveCount(1);
 });
 
 test('真实文件：人工校对、格式、版本沿用、三种下载和刷新恢复', async ({ page }, info) => {
