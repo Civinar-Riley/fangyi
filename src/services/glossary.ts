@@ -1,36 +1,76 @@
 import type { GlossaryTerm } from '../core/types';
+import starter from './data/minecraft-glossary.json';
+import { withoutProtectedText } from './protection';
 
-// Vanilla Simplified Chinese names, kept deliberately small and editable.
+// The starter contains 196 terms; retain the two existing broader terms as well.
 export const BUILTIN_TERMS: GlossaryTerm[] = [
-  { source: 'Iron Ingot', target: '铁锭' },
-  { source: 'Gold Ingot', target: '金锭' },
-  { source: 'Copper Ingot', target: '铜锭' },
-  { source: 'Diamond', target: '钻石' },
-  { source: 'Redstone', target: '红石' },
+  ...starter.terms.map(({ source, target }) => ({ source, target })),
   { source: 'Netherite', target: '下界合金' },
-  { source: 'Obsidian', target: '黑曜石' },
-  { source: 'Crafting Table', target: '工作台' },
-  { source: 'Furnace', target: '熔炉' },
   { source: 'Enchantment', target: '附魔' },
 ];
 
 export function effectiveTerms(user: GlossaryTerm[]): GlossaryTerm[] {
-  const map = new Map(BUILTIN_TERMS.map(term => [term.source.toLocaleLowerCase(), term]));
-  for (const term of user) if (term.source.trim() && term.target.trim()) map.set(term.source.toLocaleLowerCase(), term);
+  const map = new Map(BUILTIN_TERMS.map(term => [term.source.toLowerCase(), term]));
+  for (const term of user) {
+    const source = term.source.trim();
+    const target = term.target.trim();
+    if (source && target) map.set(source.toLowerCase(), { source, target });
+  }
   return [...map.values()];
 }
 
+/** Prefer the longest phrase at each occurrence, e.g. Blast Furnace over Furnace. */
 export function applicableTerms(source: string, terms: GlossaryTerm[]): GlossaryTerm[] {
-  return terms.filter(term => {
+  const prose = withoutProtectedText(source);
+  const occupied: { start: number; end: number }[] = [];
+  const applicable = new Set<GlossaryTerm>();
+  for (const term of [...terms].filter(term => term.source.trim() && term.target.trim()).sort((a, b) => b.source.length - a.source.length)) {
     const escaped = term.source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`(?<![a-zA-Z])${escaped}(?![a-zA-Z])`, 'i').test(source);
+    const pattern = new RegExp(`(?<![a-zA-Z0-9_])${escaped}(?![a-zA-Z0-9_])`, 'gi');
+    for (const match of prose.matchAll(pattern)) {
+      const start = match.index!;
+      const end = start + match[0].length;
+      if (occupied.some(span => start < span.end && end > span.start)) continue;
+      occupied.push({ start, end });
+      applicable.add(term);
+    }
+  }
+  return terms.filter(term => applicable.has(term));
+}
+
+function checkedTerms(value: unknown): GlossaryTerm[] {
+  if (!Array.isArray(value)) throw new Error('术语 JSON 应包含 terms 数组，每条需要 source 和 target。');
+  return value.map((item: unknown, index) => {
+    if (!item || typeof item !== 'object' || !('source' in item) || !('target' in item)
+      || typeof item.source !== 'string' || typeof item.target !== 'string'
+      || !item.source.trim() || !item.target.trim()) {
+      throw new Error(`术语表第 ${index + 1} 条需要非空的 source 和 target 字符串。`);
+    }
+    return { source: item.source.trim(), target: item.target.trim() };
   });
 }
 
-export function parseTerms(text: string): GlossaryTerm[] {
-  return text.split('\n').filter(line => line.trim()).map((line, index) => {
-    const separator = line.includes('=') ? line.indexOf('=') : line.indexOf('→');
-    if (separator < 1 || !line.slice(separator + 1).trim()) throw new Error(`术语表第 ${index + 1} 行请写成“原词 = 译名”。`);
-    return { source: line.slice(0, separator).trim(), target: line.slice(separator + 1).trim() };
+/** Import either the existing “source = target” / “source → target” text or JSON. */
+export function importTerms(text: string): GlossaryTerm[] {
+  const content = text.replace(/^\uFEFF/, '').trim();
+  if (/^[{[]/.test(content)) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(content); } catch { throw new Error('术语 JSON 格式不正确。'); }
+    return checkedTerms(Array.isArray(parsed) ? parsed : parsed && typeof parsed === 'object' && 'terms' in parsed ? parsed.terms : undefined);
+  }
+  return text.split(/\r?\n/).flatMap((line, index) => {
+    if (!line.trim()) return [];
+    const separator = line.search(/[=→]/);
+    if (separator < 1 || !line.slice(0, separator).trim() || !line.slice(separator + 1).trim()) {
+      throw new Error(`术语表第 ${index + 1} 行请写成“原词 = 译名”。`);
+    }
+    return [{ source: line.slice(0, separator).trim(), target: line.slice(separator + 1).trim() }];
   });
+}
+
+export const parseTerms = importTerms;
+
+/** Export exactly the supplied list; callers choose personal or effective terms. */
+export function exportTerms(terms: GlossaryTerm[]): string {
+  return JSON.stringify({ terms: checkedTerms(terms) }, null, 2);
 }

@@ -1,11 +1,14 @@
 import type { Archive, Entry, Origin, Project } from './types';
 import { entryId } from './archives';
 
-export function resolveValue(entry: Entry): { value: string; origin: Origin } {
-  const order: Exclude<Origin, 'missing'>[] = ['manual', ...(entry.preferred ? [entry.preferred] : []), 'pack', 'mod', 'machine'];
+export function resolveValue(entry: Entry): { value: string; origin: Origin; dictName?: string } {
+  const order: Exclude<Origin, 'missing'>[] = ['manual', ...(entry.preferred ? [entry.preferred] : []), 'pack', 'mod', 'personal-dict', 'community-dict', 'memory', 'machine'];
   for (const origin of order) {
     const value = entry[origin];
-    if (typeof value === 'string' && (origin === 'manual' || value.trim().length > 0)) return { value, origin };
+    if (typeof value === 'string' && (origin === 'manual' || value.trim().length > 0)) {
+      const dictName = origin === 'personal-dict' ? entry.personalDictName : origin === 'community-dict' ? entry.communityDictName : undefined;
+      return dictName !== undefined ? { value, origin, dictName } : { value, origin };
+    }
   }
   return { value: '', origin: 'missing' };
 }
@@ -14,6 +17,11 @@ export function createProject(mod: Archive, sourceLocale: string, previous?: Pro
   if (sourceLocale === 'zh_cn') throw new Error('请选择中文以外的源语言，再核对现有简体中文。');
   if (!mod.locales.includes(sourceLocale)) throw new Error('模组没有这个源语言，请从发现的语言中选择。');
   const now = new Date().toISOString();
+  const namespaces = new Set(mod.namespaces);
+  const legacyLanguage = Object.values(mod.zip.files).some(file => {
+    const match = /^assets\/([^/]+)\/lang\/([^/]+)\.lang$/.exec(file.name);
+    return !file.dir && !!match && namespaces.has(match[1]) && match[2].toLowerCase() === sourceLocale.toLowerCase();
+  });
   const old = new Map(previous?.entries.map(entry => [entry.id, entry]));
   const entries: Entry[] = [];
   const issues = [...mod.issues];
@@ -35,6 +43,14 @@ export function createProject(mod: Archive, sourceLocale: string, previous?: Pro
           machine: prior.machine,
           formatEdited: prior.formatEdited,
           preferred: prior.preferred,
+          ...(previous?.sourceLocale === sourceLocale && prior.source === value ? {
+            'personal-dict': prior['personal-dict'],
+            'community-dict': prior['community-dict'],
+            memory: prior.memory,
+            personalDictName: prior.personalDictName,
+            communityDictName: prior.communityDictName,
+            memoryKind: prior.memoryKind,
+          } : {}),
           sourceChanged: prior.source !== value || prior.sourceChanged,
           previousSource: prior.source !== value ? prior.source : prior.previousSource,
         } : {}),
@@ -54,7 +70,7 @@ export function createProject(mod: Archive, sourceLocale: string, previous?: Pro
   for (const entry of old.values()) entries.push({ ...entry, orphan: true, selected: false, status: resolveValue(entry).origin === 'missing' ? 'pending' : 'done' });
   return {
     schemaVersion: 1, id: previous?.id || crypto.randomUUID(), name: mod.info.name,
-    createdAt: previous?.createdAt || now, updatedAt: now, sourceLocale, entries,
+    createdAt: previous?.createdAt || now, updatedAt: now, sourceLocale, legacyLanguage, entries,
     namespaces: mod.namespaces, locales: mod.locales, issues, modInfo: mod.info,
     modFile: { name: mod.fileName, size: mod.size },
     packFile: previous?.packFile, packMetadata: previous?.packMetadata, exportSettings: previous?.exportSettings,

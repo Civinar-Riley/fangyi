@@ -1,6 +1,6 @@
 import type JSZip from 'jszip';
 
-export type Origin = 'manual' | 'pack' | 'mod' | 'machine' | 'missing';
+export type Origin = 'manual' | 'pack' | 'mod' | 'personal-dict' | 'community-dict' | 'memory' | 'machine' | 'missing';
 export interface Entry {
   id: string;
   namespace: string;
@@ -10,6 +10,12 @@ export interface Entry {
   pack?: string;
   machine?: string;
   manual?: string;
+  'personal-dict'?: string;
+  'community-dict'?: string;
+  memory?: string;
+  personalDictName?: string;
+  communityDictName?: string;
+  memoryKind?: 'manual' | 'machine';
   selected: boolean;
   status: 'pending' | 'running' | 'done' | 'error';
   error?: string;
@@ -41,6 +47,7 @@ export interface Project {
   createdAt: string;
   updatedAt: string;
   sourceLocale: string;
+  legacyLanguage?: boolean;
   entries: Entry[];
   namespaces: string[];
   locales: string[];
@@ -58,7 +65,7 @@ export interface ExportOptions {
 }
 export interface GlossaryTerm { source: string; target: string }
 export interface ServiceConfig {
-  preset: 'index' | 'custom';
+  preset: 'index' | 'custom' | 'deepseek' | 'openai' | 'gemini' | 'ollama' | 'llamacpp';
   baseUrl: string;
   model: string;
   apiKey: string;

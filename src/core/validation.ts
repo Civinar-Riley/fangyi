@@ -1,26 +1,28 @@
-import type { Entry } from './types';
+import type { Entry, GlossaryTerm } from './types';
 import { resolveValue } from './project';
+import { qualityReport, type QualityIssue } from './qualityChecks';
+import { BUILTIN_TERMS } from '../services/glossary';
+export { placeholders, formatCodes } from '../services/protection';
 
-export const placeholders = (value: string): string[] =>
-  value.match(/%(?:\d+\$)?[-#+ 0,(<]*\d*(?:\.\d+)?(?:[tT][a-zA-Z]|[bBhHsScCdoxXeEfgGaAn%])/g) || [];
-export const formatCodes = (value: string): string[] => value.match(/§[0-9a-fk-or]/gi)?.map(code => code.toLowerCase()) || [];
-const sameItems = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
-
+/** Compatibility interface used by export: suggestions never block delivery. */
 export function validateText(source: string, value: string, allowFormatChange = false): string[] {
-  const problems: string[] = [];
-  if (source.trim() && !value.trim()) return ['译文为空'];
-  if (!sameItems(placeholders(source), placeholders(value))) problems.push('变量占位符与原文不一致，请保留 %s、%1$s 等完整写法');
-  if (!allowFormatChange && JSON.stringify(formatCodes(source)) !== JSON.stringify(formatCodes(value))) problems.push('原文的颜色或样式码发生变化，请保留 § 格式码及顺序');
-  if (/§(?:[^0-9a-fk-or]|$)/i.test(value)) problems.push('包含无效的 § 格式码，首版仅支持传统颜色和样式');
-  return problems;
+  return qualityReport(source, value, [], { allowFormatChange }).filter(issue => issue.blocking).map(issue => issue.message);
 }
 
-export function validateEntry(entry: Entry): string[] {
+export function entryQualityReport(entry: Entry, terms: GlossaryTerm[] = BUILTIN_TERMS): QualityIssue[] {
   const { value, origin } = resolveValue(entry);
-  const problems = validateText(entry.source, value, origin === 'manual' || entry.formatEdited);
-  if (entry.sourceChanged) problems.push('原文已变化，请复核沿用的中文');
-  if (entry.status === 'error' && entry.error) problems.push(entry.error);
-  return [...new Set(problems)];
+  const issues = qualityReport(entry.source, value, terms, { allowFormatChange: origin === 'manual' || entry.formatEdited });
+  if (entry.sourceChanged) issues.push({ kind: 'source-changed', blocking: true, message: '原文已变化，请复核沿用的中文' });
+  if (entry.status === 'error' && entry.error) issues.push({ kind: 'translation-error', blocking: true, message: entry.error });
+  return issues.filter((issue, index) => issues.findIndex(other => other.blocking === issue.blocking && other.message === issue.message) === index);
+}
+
+export function validateEntry(entry: Entry, terms: GlossaryTerm[] = BUILTIN_TERMS): string[] {
+  return entryQualityReport(entry, terms).filter(issue => issue.blocking).map(issue => issue.message);
+}
+
+export function entryWarnings(entry: Entry, terms: GlossaryTerm[] = BUILTIN_TERMS): string[] {
+  return entryQualityReport(entry, terms).filter(issue => !issue.blocking).map(issue => issue.message);
 }
 
 export const COLORS = [

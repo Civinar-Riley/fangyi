@@ -6,7 +6,7 @@ async function capture(page: Page, info: TestInfo, name: string) {
 }
 
 async function checkColors(page: Page) {
-  const contrast = await page.evaluate(() => {
+  await expect.poll(() => page.evaluate(() => {
     const rgb = (value: string) => value.match(/[\d.]+/g)!.slice(0, 3).map(Number);
     const luminance = (value: string) => rgb(value).map(channel => {
       const n = channel / 255;
@@ -27,8 +27,7 @@ async function checkColors(page: Page) {
       const large = parseFloat(style.fontSize) >= 24 || parseFloat(style.fontSize) >= 18.66 && Number(style.fontWeight) >= 700;
       return { text: element.textContent?.trim().slice(0, 50), ratio, minimum: large ? 3 : 4.5 };
     }).filter(item => item.ratio < item.minimum);
-  });
-  expect(contrast, '可见文字应能在当前主题背景上读清').toEqual([]);
+  }), { message: '可见文字应能在当前主题背景上读清' }).toEqual([]);
 }
 
 test.beforeEach(async ({ page }) => {

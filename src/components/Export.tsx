@@ -11,8 +11,8 @@ interface Props { project: Project; mod?: Archive; pack?: Archive; onClose(): vo
 export function ExportDialog({ project, mod, pack, onClose, onSettings, onSelectValid }: Props) {
   const saved = project.exportSettings;
   const [mode, setMode] = useState<'new' | 'merge' | 'jar'>(saved?.mode || 'new');
-  const [target, setTarget] = useState(saved?.target || '1.21.1');
-  const [raw, setRaw] = useState(saved?.metadataText || JSON.stringify(defaultMetadata(`${project.name} · 简体中文`), null, 2));
+  const [target, setTarget] = useState(saved?.target || (project.legacyLanguage ? '1.12.2' : '1.21.1'));
+  const [raw, setRaw] = useState(saved?.metadataText || JSON.stringify(defaultMetadata(`${project.name} · 简体中文`, TARGETS.find(item => item.value === target)?.format || 34), null, 2));
   const [fileName, setFileName] = useState(saved?.fileName || `${project.name}-zh_cn.zip`);
   const [icon, setIcon] = useState<string | null | undefined>(saved?.icon);
   const [existingIcon, setExistingIcon] = useState('');
@@ -89,6 +89,7 @@ export function ExportDialog({ project, mod, pack, onClose, onSettings, onSelect
         {metadataIssues.length > 0 && <div className="error-box" role="alert">{metadataIssues.join(' ')}</div>}
         {mismatch && <div className="warning-box"><strong>资源包格式与所选游戏版本不一致。</strong><p>该目标版本需要格式 {targetFormat}，当前为 {String(config?.pack_format ?? '未配置')}。</p><button className="button small" onClick={() => { if (metadata && config) { const next: Record<string, unknown> = { ...config, pack_format: targetFormat }; delete next.supported_formats; setRaw(JSON.stringify({ ...metadata, pack: next }, null, 2)); } }}>按所选版本更新格式</button><label className="check-line"><input type="checkbox" checked={confirmedMismatch} onChange={event => setConfirmedMismatch(event.target.checked)}/>保留当前高级配置，我已自行确认兼容范围</label></div>}
       </>}
+      {mode !== 'jar' && <div className="note small">语言格式：{typeof config?.pack_format === 'number' && config.pack_format <= 3 ? '旧式 .lang（适用 1.11–1.12.2）' : 'JSON'}，依据最终 pack.mcmeta 的 pack_format 生成。</div>}
       <section className="export-checks"><div className="section-heading"><h3>本次写入范围</h3><span className="muted small">{new Set(summary.map(item => item.namespace)).size} 个命名空间 · {summary.length} 条中文</span></div><div className="change-counts"><span><b>{summary.filter(item => item.action === '新增').length}</b> 新增</span><span><b>{summary.filter(item => item.action === '覆盖').length}</b> 覆盖</span><span><b>{summary.filter(item => item.action === '保留').length}</b> 保留</span></div>
         {(broken > 0 || missing > 0) && <div className="warning-box small">{broken > 0 && <p>{broken} 条已选中文有问题，必须处理或取消选择。</p>}{missing > 0 && <p>{missing} 条已选原文还没有中文，不会写入本次文件。</p>}<button className="text-button" onClick={onSelectValid}>仅选择目前可导出的条目</button>{missing > 0 && !broken && <label className="check-line"><input type="checkbox" checked={partialAccepted} onChange={event => setPartialAccepted(event.target.checked)}/>我知道仍有缺项，本次只导出已有中文</label>}</div>}
         <div className="change-table"><table><thead><tr><th>操作</th><th>命名空间 / 翻译键</th><th>将写入的中文</th></tr></thead><tbody>{(showAllChanges ? summary : summary.slice(0, 30)).map(item => <tr key={`${item.namespace}/${item.key}`}><td>{item.action}</td><td><small>{item.namespace}</small><code>{item.key}</code></td><td>{item.value}</td></tr>)}</tbody></table>{!summary.length && <p className="muted">暂无可写入条目，请先完成补译或手动输入。</p>}</div>{summary.length > 30 && <button className="text-button" onClick={() => setShowAllChanges(!showAllChanges)}>{showAllChanges ? '收起' : `查看全部 ${summary.length} 条`}</button>}

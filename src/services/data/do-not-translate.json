@@ -1,0 +1,15 @@
+{
+  "promptLine": "以下片段必须原样保留，不得翻译、增删或改写顺序：%s、%1$s 等变量占位符，{…} 花括号占位符，§ 与 & 颜色/样式码，Patchouli 的 $(…) 宏，命名空间:路径 形式的资源位置，翻译键与键位名，链接与文件路径。",
+  "patterns": [
+    { "id": "printf", "name": "printf 占位符", "regex": "%(?:\\d+\\$)?[-#+ 0,(<]*\\d*(?:\\.\\d+)?(?:[tT][a-zA-Z]|[bBhHsScCdoxXeEfgGaAn%])", "flags": "g" },
+    { "id": "brace", "name": "花括号占位符", "regex": "\\{(?:\\d+|[a-zA-Z_][\\w.]*)\\}", "flags": "g" },
+    { "id": "format", "name": "传统格式码", "regex": "§[0-9a-fk-or]", "flags": "gi" },
+    { "id": "amp", "name": "& 格式码", "regex": "&[0-9a-fk-or]", "flags": "gi" },
+    { "id": "macro", "name": "Patchouli 宏", "regex": "\\$\\([^)]*\\)", "flags": "g" },
+    { "id": "resource-id", "name": "资源位置", "regex": "(?<![\\w:/.@-])[a-z0-9_.-]+:[a-z0-9_/.-]+", "flags": "g" },
+    { "id": "translation-key", "name": "翻译键", "regex": "\\b(?:item|block|entity|gui|tooltip|advancements|effect|enchantment)\\.[a-z0-9_.-]+", "flags": "g" },
+    { "id": "keybind", "name": "键位名", "regex": "\\bkey\\.[a-z0-9_.-]+", "flags": "g" },
+    { "id": "url", "name": "链接", "regex": "https?://[^\\s<>\"'()\\u3000-\\u303f\\u4e00-\\u9fff\\uff00-\\uffef]+", "flags": "g" },
+    { "id": "path", "name": "文件路径", "regex": "\\b(?:assets|data|config|kubejs)/[\\w./-]+", "flags": "g" }
+  ]
+}

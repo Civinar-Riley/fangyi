@@ -1,0 +1,985 @@
+{
+  "note": "方译内置术语起步包：英文源语言 → 简体中文，译名按 Minecraft 官方简体中文习惯整理，导入前请抽查游戏内实际显示。格式与方译 GlossaryTerm 兼容（source/target），可直接并入 BUILTIN_TERMS 或由用户在术语表导入。",
+  "terms": [
+    {
+      "source": "Block",
+      "target": "方块",
+      "category": "通用"
+    },
+    {
+      "source": "Item",
+      "target": "物品",
+      "category": "通用"
+    },
+    {
+      "source": "Inventory",
+      "target": "背包",
+      "category": "通用"
+    },
+    {
+      "source": "Health",
+      "target": "生命值",
+      "category": "通用"
+    },
+    {
+      "source": "Hunger",
+      "target": "饥饿值",
+      "category": "通用"
+    },
+    {
+      "source": "Experience",
+      "target": "经验",
+      "category": "通用"
+    },
+    {
+      "source": "Level",
+      "target": "等级",
+      "category": "通用"
+    },
+    {
+      "source": "Craft",
+      "target": "合成",
+      "category": "通用"
+    },
+    {
+      "source": "Smelt",
+      "target": "烧炼",
+      "category": "通用"
+    },
+    {
+      "source": "Enchant",
+      "target": "附魔",
+      "category": "通用"
+    },
+    {
+      "source": "Repair",
+      "target": "修复",
+      "category": "通用"
+    },
+    {
+      "source": "Trade",
+      "target": "交易",
+      "category": "通用"
+    },
+    {
+      "source": "Recipe",
+      "target": "配方",
+      "category": "通用"
+    },
+    {
+      "source": "Ingredient",
+      "target": "材料",
+      "category": "通用"
+    },
+    {
+      "source": "Fuel",
+      "target": "燃料",
+      "category": "通用"
+    },
+    {
+      "source": "Damage",
+      "target": "伤害",
+      "category": "通用"
+    },
+    {
+      "source": "Attack Damage",
+      "target": "攻击伤害",
+      "category": "通用"
+    },
+    {
+      "source": "Durability",
+      "target": "耐久",
+      "category": "通用"
+    },
+    {
+      "source": "Knockback",
+      "target": "击退",
+      "category": "通用"
+    },
+    {
+      "source": "Chest",
+      "target": "箱子",
+      "category": "方块"
+    },
+    {
+      "source": "Furnace",
+      "target": "熔炉",
+      "category": "方块"
+    },
+    {
+      "source": "Crafting Table",
+      "target": "工作台",
+      "category": "方块"
+    },
+    {
+      "source": "Anvil",
+      "target": "铁砧",
+      "category": "方块"
+    },
+    {
+      "source": "Enchanting Table",
+      "target": "附魔台",
+      "category": "方块"
+    },
+    {
+      "source": "Brewing Stand",
+      "target": "酿造台",
+      "category": "方块"
+    },
+    {
+      "source": "Blast Furnace",
+      "target": "高炉",
+      "category": "方块"
+    },
+    {
+      "source": "Smoker",
+      "target": "烟熏炉",
+      "category": "方块"
+    },
+    {
+      "source": "Beacon",
+      "target": "信标",
+      "category": "方块"
+    },
+    {
+      "source": "Bed",
+      "target": "床",
+      "category": "方块"
+    },
+    {
+      "source": "Torch",
+      "target": "火把",
+      "category": "方块"
+    },
+    {
+      "source": "Lantern",
+      "target": "灯笼",
+      "category": "方块"
+    },
+    {
+      "source": "Campfire",
+      "target": "营火",
+      "category": "方块"
+    },
+    {
+      "source": "Stone",
+      "target": "石头",
+      "category": "方块"
+    },
+    {
+      "source": "Cobblestone",
+      "target": "圆石",
+      "category": "方块"
+    },
+    {
+      "source": "Dirt",
+      "target": "泥土",
+      "category": "方块"
+    },
+    {
+      "source": "Grass Block",
+      "target": "草方块",
+      "category": "方块"
+    },
+    {
+      "source": "Sand",
+      "target": "沙子",
+      "category": "方块"
+    },
+    {
+      "source": "Gravel",
+      "target": "沙砾",
+      "category": "方块"
+    },
+    {
+      "source": "Oak Log",
+      "target": "橡木原木",
+      "category": "方块"
+    },
+    {
+      "source": "Oak Planks",
+      "target": "橡木木板",
+      "category": "方块"
+    },
+    {
+      "source": "Glass",
+      "target": "玻璃",
+      "category": "方块"
+    },
+    {
+      "source": "Obsidian",
+      "target": "黑曜石",
+      "category": "方块"
+    },
+    {
+      "source": "Bedrock",
+      "target": "基岩",
+      "category": "方块"
+    },
+    {
+      "source": "Netherrack",
+      "target": "下界岩",
+      "category": "方块"
+    },
+    {
+      "source": "Soul Sand",
+      "target": "灵魂沙",
+      "category": "方块"
+    },
+    {
+      "source": "Glowstone",
+      "target": "荧石",
+      "category": "方块"
+    },
+    {
+      "source": "End Stone",
+      "target": "末地石",
+      "category": "方块"
+    },
+    {
+      "source": "Redstone",
+      "target": "红石",
+      "category": "红石"
+    },
+    {
+      "source": "Redstone Dust",
+      "target": "红石粉",
+      "category": "红石"
+    },
+    {
+      "source": "Redstone Torch",
+      "target": "红石火把",
+      "category": "红石"
+    },
+    {
+      "source": "Repeater",
+      "target": "红石中继器",
+      "category": "红石"
+    },
+    {
+      "source": "Comparator",
+      "target": "红石比较器",
+      "category": "红石"
+    },
+    {
+      "source": "Piston",
+      "target": "活塞",
+      "category": "红石"
+    },
+    {
+      "source": "Sticky Piston",
+      "target": "粘性活塞",
+      "category": "红石"
+    },
+    {
+      "source": "Dispenser",
+      "target": "发射器",
+      "category": "红石"
+    },
+    {
+      "source": "Dropper",
+      "target": "投掷器",
+      "category": "红石"
+    },
+    {
+      "source": "Hopper",
+      "target": "漏斗",
+      "category": "红石"
+    },
+    {
+      "source": "Observer",
+      "target": "侦测器",
+      "category": "红石"
+    },
+    {
+      "source": "Daylight Detector",
+      "target": "阳光探测器",
+      "category": "红石"
+    },
+    {
+      "source": "Lever",
+      "target": "拉杆",
+      "category": "红石"
+    },
+    {
+      "source": "Pressure Plate",
+      "target": "压力板",
+      "category": "红石"
+    },
+    {
+      "source": "TNT",
+      "target": "TNT",
+      "category": "红石"
+    },
+    {
+      "source": "Rail",
+      "target": "铁轨",
+      "category": "红石"
+    },
+    {
+      "source": "Minecart",
+      "target": "矿车",
+      "category": "红石"
+    },
+    {
+      "source": "Iron Ingot",
+      "target": "铁锭",
+      "category": "材料"
+    },
+    {
+      "source": "Gold Ingot",
+      "target": "金锭",
+      "category": "材料"
+    },
+    {
+      "source": "Copper Ingot",
+      "target": "铜锭",
+      "category": "材料"
+    },
+    {
+      "source": "Netherite Ingot",
+      "target": "下界合金锭",
+      "category": "材料"
+    },
+    {
+      "source": "Diamond",
+      "target": "钻石",
+      "category": "材料"
+    },
+    {
+      "source": "Emerald",
+      "target": "绿宝石",
+      "category": "材料"
+    },
+    {
+      "source": "Coal",
+      "target": "煤炭",
+      "category": "材料"
+    },
+    {
+      "source": "Charcoal",
+      "target": "木炭",
+      "category": "材料"
+    },
+    {
+      "source": "Quartz",
+      "target": "石英",
+      "category": "材料"
+    },
+    {
+      "source": "Amethyst Shard",
+      "target": "紫水晶碎片",
+      "category": "材料"
+    },
+    {
+      "source": "Iron Ore",
+      "target": "铁矿石",
+      "category": "材料"
+    },
+    {
+      "source": "Gold Ore",
+      "target": "金矿石",
+      "category": "材料"
+    },
+    {
+      "source": "Diamond Ore",
+      "target": "钻石矿石",
+      "category": "材料"
+    },
+    {
+      "source": "Coal Ore",
+      "target": "煤矿石",
+      "category": "材料"
+    },
+    {
+      "source": "Flint",
+      "target": "燧石",
+      "category": "材料"
+    },
+    {
+      "source": "Clay",
+      "target": "黏土",
+      "category": "材料"
+    },
+    {
+      "source": "Brick",
+      "target": "红砖",
+      "category": "材料"
+    },
+    {
+      "source": "Nether Brick",
+      "target": "下界砖",
+      "category": "材料"
+    },
+    {
+      "source": "Sword",
+      "target": "剑",
+      "category": "装备"
+    },
+    {
+      "source": "Axe",
+      "target": "斧",
+      "category": "装备"
+    },
+    {
+      "source": "Pickaxe",
+      "target": "镐",
+      "category": "装备"
+    },
+    {
+      "source": "Shovel",
+      "target": "锹",
+      "category": "装备"
+    },
+    {
+      "source": "Hoe",
+      "target": "锄",
+      "category": "装备"
+    },
+    {
+      "source": "Bow",
+      "target": "弓",
+      "category": "装备"
+    },
+    {
+      "source": "Arrow",
+      "target": "箭",
+      "category": "装备"
+    },
+    {
+      "source": "Crossbow",
+      "target": "弩",
+      "category": "装备"
+    },
+    {
+      "source": "Shield",
+      "target": "盾牌",
+      "category": "装备"
+    },
+    {
+      "source": "Trident",
+      "target": "三叉戟",
+      "category": "装备"
+    },
+    {
+      "source": "Helmet",
+      "target": "头盔",
+      "category": "装备"
+    },
+    {
+      "source": "Chestplate",
+      "target": "胸甲",
+      "category": "装备"
+    },
+    {
+      "source": "Leggings",
+      "target": "护腿",
+      "category": "装备"
+    },
+    {
+      "source": "Boots",
+      "target": "靴子",
+      "category": "装备"
+    },
+    {
+      "source": "Armor",
+      "target": "盔甲",
+      "category": "装备"
+    },
+    {
+      "source": "Bucket",
+      "target": "桶",
+      "category": "装备"
+    },
+    {
+      "source": "Water Bucket",
+      "target": "水桶",
+      "category": "装备"
+    },
+    {
+      "source": "Lava Bucket",
+      "target": "熔岩桶",
+      "category": "装备"
+    },
+    {
+      "source": "Flint and Steel",
+      "target": "打火石",
+      "category": "装备"
+    },
+    {
+      "source": "Fishing Rod",
+      "target": "钓鱼竿",
+      "category": "装备"
+    },
+    {
+      "source": "Shears",
+      "target": "剪刀",
+      "category": "装备"
+    },
+    {
+      "source": "Compass",
+      "target": "指南针",
+      "category": "装备"
+    },
+    {
+      "source": "Clock",
+      "target": "时钟",
+      "category": "装备"
+    },
+    {
+      "source": "Map",
+      "target": "地图",
+      "category": "装备"
+    },
+    {
+      "source": "Ender Pearl",
+      "target": "末影珍珠",
+      "category": "材料"
+    },
+    {
+      "source": "Eye of Ender",
+      "target": "末影之眼",
+      "category": "材料"
+    },
+    {
+      "source": "Blaze Rod",
+      "target": "烈焰棒",
+      "category": "材料"
+    },
+    {
+      "source": "Blaze Powder",
+      "target": "烈焰粉",
+      "category": "材料"
+    },
+    {
+      "source": "Nether Wart",
+      "target": "下界疣",
+      "category": "材料"
+    },
+    {
+      "source": "Ghast Tear",
+      "target": "恶魂之泪",
+      "category": "材料"
+    },
+    {
+      "source": "Magma Cream",
+      "target": "岩浆膏",
+      "category": "材料"
+    },
+    {
+      "source": "Slimeball",
+      "target": "粘液球",
+      "category": "材料"
+    },
+    {
+      "source": "String",
+      "target": "线",
+      "category": "材料"
+    },
+    {
+      "source": "Feather",
+      "target": "羽毛",
+      "category": "材料"
+    },
+    {
+      "source": "Leather",
+      "target": "皮革",
+      "category": "材料"
+    },
+    {
+      "source": "Bone",
+      "target": "骨头",
+      "category": "材料"
+    },
+    {
+      "source": "Rotten Flesh",
+      "target": "腐肉",
+      "category": "材料"
+    },
+    {
+      "source": "Spider Eye",
+      "target": "蜘蛛眼",
+      "category": "材料"
+    },
+    {
+      "source": "Gunpowder",
+      "target": "火药",
+      "category": "材料"
+    },
+    {
+      "source": "Ink Sac",
+      "target": "墨囊",
+      "category": "材料"
+    },
+    {
+      "source": "Glow Ink Sac",
+      "target": "荧光墨囊",
+      "category": "材料"
+    },
+    {
+      "source": "Apple",
+      "target": "苹果",
+      "category": "食物"
+    },
+    {
+      "source": "Bread",
+      "target": "面包",
+      "category": "食物"
+    },
+    {
+      "source": "Cooked Beef",
+      "target": "熟牛肉",
+      "category": "食物"
+    },
+    {
+      "source": "Raw Beef",
+      "target": "生牛肉",
+      "category": "食物"
+    },
+    {
+      "source": "Porkchop",
+      "target": "猪排",
+      "category": "食物"
+    },
+    {
+      "source": "Carrot",
+      "target": "胡萝卜",
+      "category": "食物"
+    },
+    {
+      "source": "Potato",
+      "target": "马铃薯",
+      "category": "食物"
+    },
+    {
+      "source": "Baked Potato",
+      "target": "烤马铃薯",
+      "category": "食物"
+    },
+    {
+      "source": "Wheat",
+      "target": "小麦",
+      "category": "食物"
+    },
+    {
+      "source": "Sugar",
+      "target": "糖",
+      "category": "食物"
+    },
+    {
+      "source": "Egg",
+      "target": "鸡蛋",
+      "category": "食物"
+    },
+    {
+      "source": "Honey Bottle",
+      "target": "蜂蜜瓶",
+      "category": "食物"
+    },
+    {
+      "source": "Potion",
+      "target": "药水",
+      "category": "药水"
+    },
+    {
+      "source": "Splash Potion",
+      "target": "喷溅药水",
+      "category": "药水"
+    },
+    {
+      "source": "Lingering Potion",
+      "target": "滞留药水",
+      "category": "药水"
+    },
+    {
+      "source": "Creeper",
+      "target": "苦力怕",
+      "category": "生物"
+    },
+    {
+      "source": "Zombie",
+      "target": "僵尸",
+      "category": "生物"
+    },
+    {
+      "source": "Skeleton",
+      "target": "骷髅",
+      "category": "生物"
+    },
+    {
+      "source": "Spider",
+      "target": "蜘蛛",
+      "category": "生物"
+    },
+    {
+      "source": "Enderman",
+      "target": "末影人",
+      "category": "生物"
+    },
+    {
+      "source": "Blaze",
+      "target": "烈焰人",
+      "category": "生物"
+    },
+    {
+      "source": "Ghast",
+      "target": "恶魂",
+      "category": "生物"
+    },
+    {
+      "source": "Slime",
+      "target": "史莱姆",
+      "category": "生物"
+    },
+    {
+      "source": "Witch",
+      "target": "女巫",
+      "category": "生物"
+    },
+    {
+      "source": "Piglin",
+      "target": "猪灵",
+      "category": "生物"
+    },
+    {
+      "source": "Wither",
+      "target": "凋灵",
+      "category": "生物"
+    },
+    {
+      "source": "Ender Dragon",
+      "target": "末影龙",
+      "category": "生物"
+    },
+    {
+      "source": "Warden",
+      "target": "监守者",
+      "category": "生物"
+    },
+    {
+      "source": "Villager",
+      "target": "村民",
+      "category": "生物"
+    },
+    {
+      "source": "Iron Golem",
+      "target": "铁傀儡",
+      "category": "生物"
+    },
+    {
+      "source": "Snow Golem",
+      "target": "雪傀儡",
+      "category": "生物"
+    },
+    {
+      "source": "Wolf",
+      "target": "狼",
+      "category": "生物"
+    },
+    {
+      "source": "Cat",
+      "target": "猫",
+      "category": "生物"
+    },
+    {
+      "source": "Horse",
+      "target": "马",
+      "category": "生物"
+    },
+    {
+      "source": "Bee",
+      "target": "蜜蜂",
+      "category": "生物"
+    },
+    {
+      "source": "Axolotl",
+      "target": "美西螈",
+      "category": "生物"
+    },
+    {
+      "source": "Allay",
+      "target": "悦灵",
+      "category": "生物"
+    },
+    {
+      "source": "Overworld",
+      "target": "主世界",
+      "category": "世界"
+    },
+    {
+      "source": "Nether",
+      "target": "下界",
+      "category": "世界"
+    },
+    {
+      "source": "The End",
+      "target": "末地",
+      "category": "世界"
+    },
+    {
+      "source": "Biome",
+      "target": "生物群系",
+      "category": "世界"
+    },
+    {
+      "source": "Chunk",
+      "target": "区块",
+      "category": "世界"
+    },
+    {
+      "source": "Dimension",
+      "target": "维度",
+      "category": "世界"
+    },
+    {
+      "source": "Portal",
+      "target": "传送门",
+      "category": "世界"
+    },
+    {
+      "source": "Nether Portal",
+      "target": "下界传送门",
+      "category": "世界"
+    },
+    {
+      "source": "Stronghold",
+      "target": "要塞",
+      "category": "世界"
+    },
+    {
+      "source": "Village",
+      "target": "村庄",
+      "category": "世界"
+    },
+    {
+      "source": "Dungeon",
+      "target": "地牢",
+      "category": "世界"
+    },
+    {
+      "source": "Mineshaft",
+      "target": "废弃矿井",
+      "category": "世界"
+    },
+    {
+      "source": "Ancient City",
+      "target": "远古城市",
+      "category": "世界"
+    },
+    {
+      "source": "Trial Chambers",
+      "target": "试炼密室",
+      "category": "世界"
+    },
+    {
+      "source": "Advancement",
+      "target": "进度",
+      "category": "世界"
+    },
+    {
+      "source": "Sharpness",
+      "target": "锋利",
+      "category": "附魔"
+    },
+    {
+      "source": "Protection",
+      "target": "保护",
+      "category": "附魔"
+    },
+    {
+      "source": "Fire Protection",
+      "target": "火焰保护",
+      "category": "附魔"
+    },
+    {
+      "source": "Feather Falling",
+      "target": "摔落保护",
+      "category": "附魔"
+    },
+    {
+      "source": "Efficiency",
+      "target": "效率",
+      "category": "附魔"
+    },
+    {
+      "source": "Fortune",
+      "target": "时运",
+      "category": "附魔"
+    },
+    {
+      "source": "Silk Touch",
+      "target": "精准采集",
+      "category": "附魔"
+    },
+    {
+      "source": "Looting",
+      "target": "抢夺",
+      "category": "附魔"
+    },
+    {
+      "source": "Mending",
+      "target": "经验修补",
+      "category": "附魔"
+    },
+    {
+      "source": "Unbreaking",
+      "target": "耐久",
+      "category": "附魔"
+    },
+    {
+      "source": "Infinity",
+      "target": "无限",
+      "category": "附魔"
+    },
+    {
+      "source": "Power",
+      "target": "力量",
+      "category": "附魔"
+    },
+    {
+      "source": "Flame",
+      "target": "火焰",
+      "category": "附魔"
+    },
+    {
+      "source": "Punch",
+      "target": "冲击",
+      "category": "附魔"
+    },
+    {
+      "source": "Thorns",
+      "target": "荆棘",
+      "category": "附魔"
+    },
+    {
+      "source": "Respiration",
+      "target": "水下呼吸",
+      "category": "附魔"
+    },
+    {
+      "source": "Aqua Affinity",
+      "target": "水下速掘",
+      "category": "附魔"
+    },
+    {
+      "source": "Depth Strider",
+      "target": "深海探索者",
+      "category": "附魔"
+    },
+    {
+      "source": "Frost Walker",
+      "target": "冰霜行者",
+      "category": "附魔"
+    },
+    {
+      "source": "Soul Speed",
+      "target": "灵魂疾行",
+      "category": "附魔"
+    },
+    {
+      "source": "Swift Sneak",
+      "target": "迅捷潜行",
+      "category": "附魔"
+    }
+  ]
+}

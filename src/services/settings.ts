@@ -1,5 +1,5 @@
 import type { GlossaryTerm, ServiceConfig } from '../core/types';
-import { INDEX_DEFAULT, endpoint } from './translation';
+import { INDEX_DEFAULT, PROVIDER_PRESETS, createProviderConfig, endpoint } from './providers';
 
 const CONFIG_KEY = 'fangyi.service.v1';
 const KEY_KEY = '{{SECRET_vk5zm7hw}}';
@@ -9,17 +9,18 @@ export function loadConfig(): ServiceConfig {
   try {
     const saved = JSON.parse(localStorage.getItem(CONFIG_KEY) || 'null');
     const secret = JSON.parse(localStorage.getItem(KEY_KEY) || 'null');
+    const preset = PROVIDER_PRESETS.find(preset => preset.id === saved?.preset)?.id ?? 'index';
+    const defaults = createProviderConfig(preset);
     const config: ServiceConfig = {
-      ...INDEX_DEFAULT,
+      ...defaults,
       ...(saved ? {
-        preset: saved.preset === 'custom' ? 'custom' : 'index',
-        baseUrl: typeof saved.baseUrl === 'string' ? saved.baseUrl : INDEX_DEFAULT.baseUrl,
-        model: typeof saved.model === 'string' ? saved.model : INDEX_DEFAULT.model,
+        baseUrl: typeof saved.baseUrl === 'string' ? saved.baseUrl : defaults.baseUrl,
+        model: typeof saved.model === 'string' ? saved.model : defaults.model,
         relay: saved.relay === true, relayOwnsKey: saved.relayOwnsKey === true,
         temperature: typeof saved.temperature === 'number' ? saved.temperature : 0.2,
       } : {}),
     };
-    if (secret?.endpoint === endpoint(config) && typeof secret.key === 'string') {
+    if (!config.relayOwnsKey && typeof secret?.key === 'string' && secret.endpoint === endpoint(config)) {
       config.apiKey = secret.key;
       config.rememberKey = true;
     }

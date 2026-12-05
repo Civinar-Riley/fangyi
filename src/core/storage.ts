@@ -25,9 +25,10 @@ export function restoreProject(json: string): Project {
       id, namespace: item.namespace, key: item.key, source: item.source, selected: item.selected !== false,
       status: ['pending', 'done', 'error'].includes(String(item.status)) ? item.status as Entry['status'] : 'pending',
     };
-    for (const field of ['mod', 'pack', 'machine', 'manual', 'error', 'previousSource'] as const) {
+    for (const field of ['mod', 'pack', 'machine', 'manual', 'personal-dict', 'community-dict', 'memory', 'personalDictName', 'communityDictName', 'error', 'previousSource'] as const) {
       if (typeof item[field] === 'string') entry[field] = item[field];
     }
+    if (item.memoryKind === 'manual' || item.memoryKind === 'machine') entry.memoryKind = item.memoryKind;
     for (const field of ['sourceChanged', 'orphan', 'formatEdited'] as const) if (item[field] === true) entry[field] = true;
     if (['pack', 'mod', 'machine'].includes(String(item.preferred))) entry.preferred = item.preferred as Entry['preferred'];
     return entry;
@@ -36,6 +37,7 @@ export function restoreProject(json: string): Project {
   return {
     schemaVersion: 1, id: text(value.id) || crypto.randomUUID(), name: text(value.name),
     createdAt: text(value.createdAt), updatedAt: text(value.updatedAt), sourceLocale: value.sourceLocale,
+    ...(typeof value.legacyLanguage === 'boolean' ? { legacyLanguage: value.legacyLanguage } : {}),
     namespaces: [...value.namespaces], locales: [...value.locales], entries,
     modInfo: { name: text(value.modInfo.name), version: text(value.modInfo.version), minecraft: text(value.modInfo.minecraft), loader: text(value.modInfo.loader) },
     modFile: descriptor(value.modFile),

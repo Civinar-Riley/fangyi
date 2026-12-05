@@ -1,5 +1,7 @@
 import JSZip from 'jszip';
 import type { Archive, ArchiveIssue, ModInfo } from './types';
+import { legacyLangPath, parseLang } from './langLegacy';
+import { duplicateLanguageKeys, parseLanguageTolerant } from './tolerantJson';
 
 const languagePath = /^assets\/([a-z0-9_.-]+)\/lang\/([a-z0-9_-]+)\.json$/;
 const cleanText = (text: string) => text.replace(/^\uFEFF/, '');
@@ -12,23 +14,8 @@ export function parseLanguage(text: string, path: string): Record<string, string
   try { parsed = JSON.parse(input); }
   catch (error) { throw new Error(`${path}：JSON 格式有误，${(error as Error).message}`); }
   if (!plainObject(parsed)) throw new Error(`${path}：语言文件必须是“翻译键 → 字符串”的对象。`);
-  const seen = new Set<string>();
-  let depth = 0;
-  for (let i = 0; i < input.length; i++) {
-    if (input[i] === '"') {
-      const start = i++;
-      while (i < input.length) {
-        if (input[i] === '\\') { i += 2; continue; }
-        if (input[i] === '"') break;
-        i++;
-      }
-      if (depth === 1 && /^\s*:/.test(input.slice(i + 1))) {
-        const key = JSON.parse(input.slice(start, i + 1)) as string;
-        if (seen.has(key)) throw new Error(`${path}：翻译键“${key}”重复，请修正后重新导入，避免静默丢失译文。`);
-        seen.add(key);
-      }
-    } else if (input[i] === '{' || input[i] === '[') depth++;
-    else if (input[i] === '}' || input[i] === ']') depth--;
+  for (const key of duplicateLanguageKeys(input)) {
+    throw new Error(`${path}：翻译键“${key}”重复，请修正后重新导入，避免静默丢失译文。`);
   }
   for (const [key, value] of Object.entries(parsed)) {
     if (typeof value !== 'string') throw new Error(`${path}：翻译键“${key}”的值不是字符串。`);
@@ -81,12 +68,33 @@ export async function readArchive(file: File | { name: string; size: number; arr
   catch { throw new Error('这个文件无法作为 ZIP/JAR 读取，请检查文件是否完整、是否加密。'); }
   const languages: Archive['languages'] = Object.create(null);
   const issues: ArchiveIssue[] = [];
-  for (const [path, entry] of Object.entries(zip.files)) {
-    const match = languagePath.exec(path);
-    if (!match || entry.dir) continue;
-    const [, namespace, locale] = match;
+  const languageFiles = Object.entries(zip.files).filter(([path, entry]) => !entry.dir && (languagePath.test(path) || legacyLangPath.test(path)));
+  // Prefer modern JSON when both generations ship a locale; do not depend on ZIP order.
+  languageFiles.sort(([a], [b]) => Number(languagePath.test(a)) - Number(languagePath.test(b)) || (a < b ? -1 : a > b ? 1 : 0));
+  const loadedPaths = new Map<string, string>();
+  for (const [path, entry] of languageFiles) {
+    const legacy = legacyLangPath.exec(path);
+    const [, namespace, rawLocale] = legacy || languagePath.exec(path)!;
+    const locale = legacy ? rawLocale.toLowerCase() : rawLocale;
     try {
-      const values = parseLanguage(await entry.async('string'), path);
+      const text = await entry.async('string');
+      let values: Record<string, string>;
+      if (legacy) {
+        const result = parseLang(text);
+        values = result.values;
+        for (const issue of result.issues) issues.push({ path, message: `第 ${issue.line} 行：${issue.message}` });
+      } else {
+        try { values = parseLanguage(text, path); }
+        catch {
+          const result = parseLanguageTolerant(text, path);
+          values = result.values;
+          for (const message of result.repairs) issues.push({ path, message });
+        }
+      }
+      const id = entryId(namespace, locale);
+      const previous = loadedPaths.get(id);
+      if (previous) issues.push({ path, message: `同一语言存在多个文件，已采用 ${path}，未采用 ${previous}；原包文件仍保留。` });
+      loadedPaths.set(id, path);
       languages[namespace] ||= Object.create(null);
       languages[namespace][locale] = values;
     } catch (error) { issues.push({ path, message: (error as Error).message }); }

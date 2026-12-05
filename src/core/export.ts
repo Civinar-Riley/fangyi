@@ -3,11 +3,14 @@ import type { Archive, ExportOptions, Project } from './types';
 import { resolveValue } from './project';
 import { parseLanguage } from './archives';
 import { validateEntry } from './validation';
+import { legacyLangPath, parseLang, serializeLang } from './langLegacy';
+import { parseLanguageTolerant } from './tolerantJson';
 
 // Minecraft release metadata: https://github.com/misode/mcmeta/tree/summary
 export const TARGETS = [
   { label: '1.21 – 1.21.1', value: '1.21.1', format: 34 },
   { label: '1.20.3 – 1.20.4', value: '1.20.4', format: 22 },
+  { label: '1.11 – 1.12.2', value: '1.12.2', format: 3 },
 ] as const;
 
 export function defaultMetadata(description = '模组简体中文汉化', format = 34): Record<string, unknown> {
@@ -57,6 +60,46 @@ export function exportSummary(project: Project, base?: Archive) {
   });
 }
 
+function languageOutputPath(namespace: string, project: Project, options: ExportOptions, base?: Archive): string {
+  const prefix = `assets/${namespace}/lang/`;
+  // JARs follow their actual source files, independently of resource-pack metadata.
+  const legacy = options.mode === 'jar'
+    ? !base?.zip.file(`${prefix}${project.sourceLocale}.json`) && Object.keys(base?.zip.files || {}).some(path => {
+      const match = legacyLangPath.exec(path);
+      return match?.[1] === namespace && match[2].toLowerCase() === project.sourceLocale;
+    })
+    : Number((options.metadata.pack as Record<string, unknown>)?.pack_format) <= 3;
+  if (!legacy) return `${prefix}zh_cn.json`;
+  const paths = Object.entries(base?.zip.files || {}).filter(([path, file]) => {
+    const match = legacyLangPath.exec(path);
+    return !file.dir && match?.[1] === namespace && match[2].toLowerCase() === 'zh_cn';
+  }).map(([path]) => path).sort();
+  if (paths.length > 1) throw new Error(`${prefix}：存在多个大小写不同的中文 .lang 文件，请先合并为一个文件再导出，避免游戏加载结果不确定。`);
+  if (paths.length) return paths[0];
+  // Before 1.11 language filenames used region capitals; 1.11+ uses lowercase.
+  const oldCase = options.mode === 'jar'
+    ? !!base?.zip.file(`${prefix}${project.sourceLocale.replace(/_([a-z]+)$/, (_, region: string) => '_' + region.toUpperCase())}.lang`)
+    : Number((options.metadata.pack as Record<string, unknown>)?.pack_format) < 3;
+  return `${prefix}${oldCase ? 'zh_CN' : 'zh_cn'}.lang`;
+}
+
+async function previousLanguage(base: Archive | undefined, path: string): Promise<Record<string, string>> {
+  const existing = base?.zip.file(path);
+  if (!existing) return Object.create(null);
+  const text = await existing.async('string');
+  if (path.endsWith('.lang')) {
+    const result = parseLang(text);
+    if (result.skippedLines.length) throw new Error(`${path}：存在无法解析的旧式语言行（${result.skippedLines.join('、')}），请先修正原文件或导出独立资源包，避免合并时丢失内容。`);
+    return result.values;
+  }
+  try { return parseLanguage(text, path); }
+  catch {
+    const result = parseLanguageTolerant(text, path);
+    if (result.skippedKeys.length) throw new Error(`${path}：存在非字符串值，无法在保留原内容的同时合并。请先修正原文件或导出独立资源包。`);
+    return result.values;
+  }
+}
+
 export async function exportArchive(project: Project, options: ExportOptions, files: { mod?: Archive; pack?: Archive }): Promise<Uint8Array> {
   if (options.mode !== 'jar') {
     const errors = validateMetadata(options.metadata);
@@ -79,12 +122,12 @@ export async function exportArchive(project: Project, options: ExportOptions, fi
   // Reload independently so unchanged compressed entries can be reused without mutating the input.
   const zip = base ? await JSZip.loadAsync(base.data) : new JSZip();
   const byNamespace = new Map<string, Record<string, string>>();
+  const outputPaths = new Map<string, string>();
   for (const entry of selected) {
     if (!byNamespace.has(entry.namespace)) {
-      const path = `assets/${entry.namespace}/lang/zh_cn.json`;
-      const existing = base?.zip.file(path);
-      // A malformed existing file cannot be reconstructed without dropping content.
-      const previous = existing ? parseLanguage(await existing.async('string'), path) : {};
+      const path = languageOutputPath(entry.namespace, project, options, base);
+      outputPaths.set(entry.namespace, path);
+      const previous = await previousLanguage(base, path);
       byNamespace.set(entry.namespace, Object.assign(Object.create(null), previous));
     }
     byNamespace.get(entry.namespace)![entry.key] = resolveValue(entry).value;
@@ -97,7 +140,13 @@ export async function exportArchive(project: Project, options: ExportOptions, fi
       if (map && value.origin !== 'missing' && !Object.hasOwn(map, entry.key)) map[entry.key] = value.value;
     }
   }
-  for (const [namespace, entries] of byNamespace) zip.file(`assets/${namespace}/lang/zh_cn.json`, JSON.stringify(entries, null, 2) + '\n');
+  for (const [namespace, entries] of byNamespace) {
+    const path = outputPaths.get(namespace)!;
+    if (path.endsWith('.lang')) {
+      try { zip.file(path, serializeLang(entries)); }
+      catch (error) { throw new Error(`${path}：${(error as Error).message}`); }
+    } else zip.file(path, JSON.stringify(entries, null, 2) + '\n');
+  }
   if (options.mode !== 'jar') {
     // Keep original config bytes when the user has not changed the metadata.
     if (!base || JSON.stringify(base.metadata) !== JSON.stringify(options.metadata)) zip.file('pack.mcmeta', JSON.stringify(options.metadata, null, 2) + '\n');
