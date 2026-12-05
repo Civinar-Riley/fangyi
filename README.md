@@ -22,7 +22,7 @@
 
 归档文件在浏览器本机处理；机器翻译由用户选择服务并确认发送范围。网页不需要配套公共后端，手工编辑与导出无需配置翻译服务。
 
-`main` 保存 React + TypeScript 源码，`gh-pages` 保存构建后的静态网站。本分支的包版本为 `0.1.0`，见 [package.json](./package.json)；产品范围与验收要求见 [需求方案](./需求方案.md)。
+`main` 保存 React + TypeScript 源码，`gh-pages` 保存构建后的静态网站。本分支的包版本为 `0.1.0`，见 [package.json](./package.json)。
 
 ## ✨ 功能特性
 
@@ -159,7 +159,7 @@ npm run test:browser
 
 基础测试覆盖归档、宽容解析、旧式语言、词典和记忆、质量检查、导出、备份和翻译队列；浏览器测试使用 Microsoft Edge，需要本机已安装 Edge，且 `4173` 端口可用。`test:browser` 自行构建并启动预览服务，使用独立浏览器存储，翻译请求使用模拟响应。
 
-真实样本用例需要 `测试资料/` 中的 `steelftgs-1.0.3.jar`、`steelftgs-1.0.4.jar` 和 `Axiombrae自用模组汉化包1.21.1.zip`；缺少时对应样本用例跳过，其余用例照常运行。第三方样本不随仓库分发。浏览器失败截图与追踪输出到 `.zcode/tmp/browser-results/`。
+浏览器失败截图与追踪输出到 `.zcode/tmp/browser-results/`。
 
 ## 📁 仓库结构
 
@@ -178,7 +178,6 @@ fangyi/
 ├── playwright.config.ts   # Edge 浏览器测试配置
 ├── tsconfig.json          # TypeScript 配置
 ├── vite.config.ts         # 构建与相对资源路径配置
-├── 需求方案.md            # 产品范围与验收要求
 └── README.md              # 使用、开发和发布说明
 ```
 
