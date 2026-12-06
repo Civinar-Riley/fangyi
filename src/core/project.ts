@@ -4,6 +4,8 @@ import { targetLocaleOf, validLocale } from './locales';
 import { extractFtbQuestStrings, ftbQuestKey } from './ftbQuests';
 import { archiveEntryValue, extractPatchouliStrings, patchouliKey, patchouliPath, translationEntryId } from './patchouli';
 
+export const ORIGIN_LABELS: Record<Origin, string> = { manual: '人工修改', pack: '资源包', mod: '模组自带', machine: '机器翻译', 'personal-dict': '个人词典', 'community-dict': '社区词典', memory: '翻译记忆', missing: '待补译' };
+
 export function resolveValue(entry: Entry): { value: string; origin: Origin; dictName?: string } {
   const order: Exclude<Origin, 'missing'>[] = ['manual', ...(entry.preferred ? [entry.preferred] : []), 'pack', 'mod', 'personal-dict', 'community-dict', 'memory', 'machine'];
   for (const origin of order) {

@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Check, ChevronLeft, ChevronRight, Code2, CornerDownLeft, Filter, Redo2, Replace, Search, Sparkles, Undo2, WrapText, X } from 'lucide-react';
-import type { Entry, GlossaryTerm, Origin, Project } from '../core/types';
-import { conflicts, resolveValue } from '../core/project';
+import { AlertCircle, Check, ChevronLeft, ChevronRight, Code2, CornerDownLeft, FileSpreadsheet, Filter, Redo2, Replace, Search, Sparkles, Undo2, WrapText, X } from 'lucide-react';
+import type { Entry, GlossaryTerm, Project } from '../core/types';
+import { conflicts, ORIGIN_LABELS, resolveValue } from '../core/project';
 import { COLORS, previewSegments, entryWarnings, validateEntry } from '../core/validation';
 import { applicableTerms } from '../services/glossary';
 import type { Dictionary } from '../services/dictionary';
 import type { TranslationMemory } from '../services/memory';
 import { REFERENCE_LABELS, searchReferences } from '../services/referenceSearch';
 import { languageName, targetLocaleOf } from '../core/locales';
+import { ProofreadDialog } from './ProofreadDialog';
 import { ReplaceDialog } from './ReplaceDialog';
-
-export const ORIGIN_LABELS: Record<Origin, string> = { manual: '人工修改', pack: '资源包', mod: '模组自带', machine: '机器翻译', 'personal-dict': '个人词典', 'community-dict': '社区词典', memory: '翻译记忆', missing: '待补译' };
 
 /** 一次编辑动作：若干条目各自的改动，整次动作记为撤销历史的一步。 */
 export interface EntryEdit { id: string; patch: Partial<Entry> }
@@ -41,6 +40,7 @@ export function Editor({ project, terms, references, history, onEdit, onUndo, on
   const [page, setPage] = useState(0);
   const [referenceQuery, setReferenceQuery] = useState('');
   const [replaceOpen, setReplaceOpen] = useState(false);
+  const [proofreadOpen, setProofreadOpen] = useState(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const activeRow = useRef<HTMLTableRowElement>(null);
@@ -165,6 +165,7 @@ export function Editor({ project, terms, references, history, onEdit, onUndo, on
   return <section className="editor panel" data-od-id="translation-editor" aria-label="对照编辑器">
     <div className="editor-toolbar"><div className="editor-title"><h2>语言条目</h2><span className="count-label">{project.entries.length}</span></div><div className="editor-tools">
       <button className="text-button" onClick={() => setReplaceOpen(true)} title="查找与替换（Ctrl+H）"><Replace size={15}/>查找与替换</button>
+      <button className="text-button" onClick={() => setProofreadOpen(true)} title="导出 CSV 校对表，或导回校对结果"><FileSpreadsheet size={15}/>校对表</button>
       <button className="icon-button" aria-label="撤销" title={history.canUndo ? `撤销：${history.undoLabel}（Ctrl+Z）` : '没有可撤销的操作（Ctrl+Z）'} disabled={!history.canUndo} onClick={() => step('undo')}><Undo2 size={16}/></button>
       <button className="icon-button" aria-label="重做" title={history.canRedo ? `重做：${history.redoLabel}（Ctrl+Y 或 Ctrl+Shift+Z）` : '没有可重做的操作（Ctrl+Y）'} disabled={!history.canRedo} onClick={() => step('redo')}><Redo2 size={16}/></button>
       <button className="text-button" onClick={onHelp}><Code2 size={15}/>占位符与格式帮助</button>
@@ -221,5 +222,6 @@ export function Editor({ project, terms, references, history, onEdit, onUndo, on
       setReplaceOpen(false);
       onNotice(`已替换 ${hits.length} 条译文中的“${find.trim()}”，共 ${hits.reduce((sum, hit) => sum + hit.count, 0)} 处；可按 Ctrl+Z 一次撤销。`);
     }}/>}
+    {proofreadOpen && <ProofreadDialog project={project} filtered={filtered} terms={terms} onClose={() => setProofreadOpen(false)} onEdit={onEdit} onNotice={onNotice}/>}
   </section>;
 }

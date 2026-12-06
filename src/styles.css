@@ -397,6 +397,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .replace-preview mark { background: var(--warn-bg); color: inherit; border-radius: 2px; padding: 0 1px; }
 .replace-preview tr.risky > td:first-child { box-shadow: inset 3px 0 var(--warn-border); }
 .replace-preview .replace-risk { color: var(--warn); }
+.proofread-preview { display: flex; flex-direction: column; gap: 12px; }
+.proofread-preview h4 { margin-bottom: 6px; font-weight: 500; }
 .export-check { margin-top: 19px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px !important; }
 .no-results, .inspector-empty { padding: 45px 20px; display: flex; align-items: center; flex-direction: column; gap: 10px; color: var(--muted); text-align: center; font-size: 14px; }
 .archive-issues { background: var(--warn-bg); border: 1px solid var(--warn-border); border-radius: 6px; padding: 11px 14px; margin-bottom: 16px; font-size: 14px; color: var(--warn); }
@@ -416,6 +418,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .error-box { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-border); }
 .success-box { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--accent-border); }
 .success-box p { margin-top: 4px; font-size: 14px; }
+.success-box .text-button { margin-top: 8px; }
 .persistent-warning { margin-bottom: 20px; }
 .persistent-warning .button { margin-top: 9px; }
 .restore-banner { border: 1px solid var(--border); background: var(--accent-soft); border-radius: 7px; padding: 13px 15px; display: flex; gap: 12px; align-items: center; margin-bottom: 23px; font-size: 14px; color: var(--accent-ink); }

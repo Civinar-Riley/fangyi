@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import type { Archive, ExportOptions, Project } from './types';
+import type { Archive, Entry, ExportMode, ExportOptions, Project } from './types';
 import { resolveValue } from './project';
 import { parseLanguage } from './archives';
 import { validateEntry } from './validation';
@@ -12,12 +12,34 @@ import { applyPatchouliTranslations, archiveEntryValue, patchouliTargetPath } fr
 import { legacyMetadata, validateMetadata } from './versions';
 export { TARGETS, defaultMetadata, validateMetadata, metadataSupports } from './versions';
 
+export const EXPORT_MODE_NAMES: Record<ExportMode, string> = { new: '新建资源包', merge: '合入已有资源包', jar: '导出汉化 JAR', quests: '任务书配置 ZIP', cfpa: 'CFPA 社区布局' };
+export type ExportAction = '新增' | '覆盖' | '保留';
+
+/** 写入归档的条目：已勾选、有译文，且属于当前导出类型。 */
+export function exportEntries(project: Project, mode: ExportOptions['mode']): Entry[] {
+  return project.entries.filter(entry => entry.selected && resolveValue(entry).origin !== 'missing' && (mode === 'quests' ? !!entry.ftbQuest : !entry.ftbQuest));
+}
+
+/** 与原包中同一条目的目标语言比较，原包没有这个键时记为新增；任务书没有目标语言文件，改为与原文比较。 */
+export function exportAction(entry: Entry, base: Archive | undefined, locale: string): ExportAction {
+  const previous = entry.ftbQuest ? entry.source : base && archiveEntryValue(base, entry, locale);
+  return previous === undefined ? '新增' : previous === resolveValue(entry).value ? '保留' : '覆盖';
+}
+
 export function exportSummary(project: Project, base?: Archive) {
-  return project.entries.filter(entry => entry.selected && resolveValue(entry).origin !== 'missing').map(entry => {
-    const value = resolveValue(entry).value;
-    const previous = entry.ftbQuest ? entry.source : base && archiveEntryValue(base, entry, targetLocaleOf(project));
-    return { namespace: entry.namespace, key: entry.key, value, action: previous === undefined ? '新增' : previous === value ? '保留' : '覆盖' };
-  });
+  const locale = targetLocaleOf(project);
+  return project.entries.filter(entry => entry.selected && resolveValue(entry).origin !== 'missing').map(entry => ({
+    namespace: entry.namespace, key: entry.key, value: resolveValue(entry).value, action: exportAction(entry, base, locale),
+  }));
+}
+
+/** 新建资源包时一并写入的旧版本条目：所在命名空间本次有写入、同一键没有被选中条目占用，且仍有译文。 */
+export function carriedEntries(project: Project): Entry[] {
+  const written = exportEntries(project, 'new').filter(entry => !entry.patchouli && !entry.ftbQuest);
+  const namespaces = new Set(written.map(entry => entry.namespace));
+  const keys = new Set(written.map(entry => JSON.stringify([entry.namespace, entry.key])));
+  return project.entries.filter(entry => entry.orphan && !entry.patchouli && !entry.ftbQuest && namespaces.has(entry.namespace)
+    && !keys.has(JSON.stringify([entry.namespace, entry.key])) && resolveValue(entry).origin !== 'missing');
 }
 
 function languageOutputPath(namespace: string, project: Project, options: ExportOptions, base?: Archive): string {
@@ -66,8 +88,7 @@ export async function exportArchive(project: Project, options: ExportOptions, fi
     const errors = validateMetadata(options.metadata);
     if (errors.length) throw new Error(errors.join('\n'));
   }
-  const selected = project.entries.filter(entry => entry.selected && resolveValue(entry).origin !== 'missing'
-    && (options.mode === 'quests' ? !!entry.ftbQuest : !entry.ftbQuest));
+  const selected = exportEntries(project, options.mode);
   if (!selected.length) throw new Error(options.mode === 'quests' ? '请至少选择一条已有译文的任务书条目。' : '请至少选择一条已有译文的语言或手册条目；任务书请使用配置 ZIP 导出。');
   const broken = selected.filter(entry => validateEntry(entry, undefined, targetLocaleOf(project)).length);
   if (broken.length) throw new Error(`选中条目有 ${broken.length} 项需要处理，请修正问题或取消选择后导出。首项：${broken[0].key}`);
@@ -113,11 +134,7 @@ export async function exportArchive(project: Project, options: ExportOptions, fi
   }
   // Old target-language keys remain available even when no longer in the selected source.
   if (options.mode === 'new') {
-    for (const entry of project.entries.filter(item => item.orphan && !item.patchouli && !item.ftbQuest)) {
-      const map = byNamespace.get(entry.namespace);
-      const value = resolveValue(entry);
-      if (map && value.origin !== 'missing' && !Object.hasOwn(map, entry.key)) map[entry.key] = value.value;
-    }
+    for (const entry of carriedEntries(project)) byNamespace.get(entry.namespace)![entry.key] = resolveValue(entry).value;
   }
   for (const [namespace, entries] of byNamespace) {
     const path = outputPaths.get(namespace)!;

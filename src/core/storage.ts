@@ -1,4 +1,5 @@
-import type { Entry, Project } from './types';
+import type { Entry, ExportMode, Project } from './types';
+import { EXPORT_MODES } from './types';
 import { validLocale } from './locales';
 import { extractFtbQuestStrings, ftbQuestKey, ftbQuestPath, type FtbQuestFiles } from './ftbQuests';
 import { patchouliKey, patchouliPath, translationEntryId, type PatchouliFiles } from './patchouli';
@@ -87,9 +88,10 @@ export function restoreProject(json: string): Project {
     packFile: object(value.packFile) ? descriptor(value.packFile) : undefined,
     packMetadata: object(value.packMetadata) ? value.packMetadata : undefined,
     exportSettings: object(value.exportSettings) ? {
-      mode: ['new', 'merge', 'jar', 'quests'].includes(String(value.exportSettings.mode)) ? value.exportSettings.mode as 'new' | 'merge' | 'jar' | 'quests' : 'new',
+      mode: (EXPORT_MODES as readonly string[]).includes(String(value.exportSettings.mode)) ? value.exportSettings.mode as ExportMode : 'new',
       fileName: text(value.exportSettings.fileName), target: text(value.exportSettings.target), metadataText: text(value.exportSettings.metadataText),
       icon: value.exportSettings.icon === null ? null : typeof value.exportSettings.icon === 'string' && value.exportSettings.icon.startsWith('data:image/png;base64,') ? value.exportSettings.icon : undefined,
+      cfpaSlug: text(value.exportSettings.cfpaSlug), cfpaVersion: text(value.exportSettings.cfpaVersion),
     } : undefined,
     issues: Array.isArray(value.issues) ? value.issues.filter(object).map(issue => ({ path: text(issue.path), message: text(issue.message) })) : [],
   };

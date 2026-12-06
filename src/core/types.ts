@@ -48,6 +48,8 @@ export interface Archive {
   metadata?: Record<string, unknown>;
   jarRestriction?: string;
 }
+export const EXPORT_MODES = ['new', 'merge', 'jar', 'quests', 'cfpa'] as const;
+export type ExportMode = typeof EXPORT_MODES[number];
 export interface Project {
   schemaVersion: 1;
   id: string;
@@ -68,7 +70,7 @@ export interface Project {
   packFile?: { name: string; size: number };
   packMetadata?: Record<string, unknown>;
   patchouliPack?: PatchouliFiles;
-  exportSettings?: { mode: 'new' | 'merge' | 'jar' | 'quests'; fileName: string; target: string; metadataText: string; icon?: string | null };
+  exportSettings?: { mode: ExportMode; fileName: string; target: string; metadataText: string; icon?: string | null; cfpaSlug?: string; cfpaVersion?: string };
 }
 export interface ExportOptions {
   mode: 'new' | 'merge' | 'jar' | 'quests';
