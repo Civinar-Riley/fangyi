@@ -12,10 +12,20 @@ export interface MemoryRecord {
 
 type IndexedMemoryRecord = MemoryRecord & { targetLocale: string };
 export type RememberRecord = Omit<MemoryRecord, 'updatedAt' | 'sourceLocale'> & { sourceLocale?: string };
+/** 定位一条记忆：命名空间、翻译键、原文及源、目标语言。 */
+export type MemoryKey = Pick<MemoryRecord, 'namespace' | 'key' | 'source'> & { sourceLocale?: string; targetLocale?: string };
 
 export interface MemoryStore {
   load(): unknown;
   save(records: MemoryRecord[]): void;
+}
+
+const localesOf = (record: MemoryKey) => [record.sourceLocale ?? 'en_us', record.targetLocale ?? 'zh_cn'] as const;
+const recordKey = (record: MemoryKey) => JSON.stringify([...localesOf(record), record.namespace, record.key, record.source]);
+const sourceKeyOf = (record: MemoryKey) => JSON.stringify([...localesOf(record), record.source]);
+/** 同原文有多条记录时人工优先，同来源取较新。 */
+function preferred(next: IndexedMemoryRecord, current: IndexedMemoryRecord): boolean {
+  return next.kind === 'manual' && current.kind !== 'manual' || next.kind === current.kind && next.updatedAt >= current.updatedAt;
 }
 
 function readRecord(value: unknown): IndexedMemoryRecord {
@@ -67,15 +77,14 @@ export class TranslationMemory {
   }
 
   private index(record: IndexedMemoryRecord): void {
-    const key = JSON.stringify([record.sourceLocale, record.targetLocale, record.namespace, record.key, record.source]);
+    const key = recordKey(record);
     const existing = this.byKey.get(key);
     if (existing?.kind === 'manual' && record.kind === 'machine') return;
     if (existing && existing.kind === record.kind && existing.updatedAt > record.updatedAt) return;
     this.byKey.set(key, record);
-    const sourceKey = JSON.stringify([record.sourceLocale, record.targetLocale, record.source]);
+    const sourceKey = sourceKeyOf(record);
     const previous = this.bySource.get(sourceKey);
-    if (!previous || record.kind === 'manual' && previous.kind !== 'manual'
-      || record.kind === previous.kind && record.updatedAt >= previous.updatedAt) this.bySource.set(sourceKey, record);
+    if (!previous || preferred(record, previous)) this.bySource.set(sourceKey, record);
   }
 
   lookup(namespace: string, key: string, source: string, sourceLocale = 'en_us', targetLocale = 'zh_cn'): IndexedMemoryRecord | undefined {
@@ -85,11 +94,51 @@ export class TranslationMemory {
     return result ? { ...result } : undefined;
   }
 
+  /** 按原文、译文或翻译键包含关键词查找，限当前源、目标语言；原文完全相同的排在前面，同原文同译文只留人工或较新的一条。 */
+  search(query: string, sourceLocale = 'en_us', targetLocale = 'zh_cn'): MemoryRecord[] {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return [];
+    const hits = new Map<string, IndexedMemoryRecord & { rank: number }>();
+    for (const record of this.byKey.values()) {
+      if (record.sourceLocale !== sourceLocale || record.targetLocale !== targetLocale) continue;
+      const rank = record.source.trim().toLowerCase() === needle ? 0 : record.source.toLowerCase().includes(needle) ? 1 : 2;
+      if (rank === 2 && ![record.target, record.key].some(text => text.toLowerCase().includes(needle))) continue;
+      const id = JSON.stringify([record.source, record.target]);
+      const previous = hits.get(id);
+      if (!previous || rank < previous.rank || rank === previous.rank && preferred(record, previous)) hits.set(id, { ...record, rank });
+    }
+    return [...hits.values()].sort((a, b) => a.rank - b.rank).map(({ rank: _, ...record }) => ({ ...record }));
+  }
+
   remember(record: RememberRecord): void {
-    // 人工清空当前条目不应成为其他模组的空译文。
-    if (!record.source.trim() || !record.target.trim()) return;
-    const full = readRecord({ ...record, sourceLocale: record.sourceLocale ?? 'en_us', updatedAt: new Date().toISOString() });
-    this.index(full);
+    this.rememberAll([record]);
+  }
+
+  /** 批量记忆只写一次存储；空原文或空译文仍跳过，人工清空当前条目不应成为其他模组的空译文。 */
+  rememberAll(records: RememberRecord[]): void {
+    const accepted = records.filter(record => record.source.trim() && record.target.trim())
+      .map(record => readRecord({ ...record, sourceLocale: record.sourceLocale ?? 'en_us', updatedAt: new Date().toISOString() }));
+    if (!accepted.length) return;
+    for (const record of accepted) this.index(record);
+    this.save();
+  }
+
+  /** 撤销或重做后移除这些条目的人工记忆；同原文的其他记录重新选出代表。 */
+  forgetAll(keys: MemoryKey[]): void {
+    if (!keys.length) return;
+    for (const key of keys) this.byKey.delete(recordKey(key));
+    const affected = new Set(keys.map(sourceKeyOf));
+    const best = new Map<string, IndexedMemoryRecord>();
+    for (const record of this.byKey.values()) {
+      const sourceKey = sourceKeyOf(record);
+      if (!affected.has(sourceKey)) continue;
+      const current = best.get(sourceKey);
+      if (!current || preferred(record, current)) best.set(sourceKey, record);
+    }
+    for (const sourceKey of affected) {
+      const record = best.get(sourceKey);
+      if (record) this.bySource.set(sourceKey, record); else this.bySource.delete(sourceKey);
+    }
     this.save();
   }
 

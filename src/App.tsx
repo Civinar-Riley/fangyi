@@ -5,11 +5,12 @@ import { readMod, readPack, sourceLocales } from './core/archives';
 import { createProject, matchesOriginal, mergePack, resolveValue } from './core/project';
 import { backupProject, clearProject, loadProject, restoreProject, saveProject } from './core/storage';
 import { entryWarnings, validateEntry } from './core/validation';
+import { EditorHistory, applyChanges, captureChanges } from './core/editorHistory';
 import { effectiveTerms } from './services/glossary';
 import { clearKey, loadConfig, loadTerms, saveConfig, saveTerms } from './services/settings';
 import { endpoint } from './services/translation';
 import { TranslationQueue, type QueueState } from './services/queue';
-import { Editor } from './components/Editor';
+import { Editor, type EntryEdit, type EditorHistoryState } from './components/Editor';
 import { ExportDialog } from './components/Export';
 import { GlossarySettings, ServiceSettings } from './components/Settings';
 import { Help } from './components/Help';
@@ -160,13 +161,81 @@ export default function App() {
     return () => clearInterval(timer);
   }, [queueState, retryAt]);
 
-  const remember = (entry: Entry, target: string, kind: 'manual' | 'machine') => {
-    if (!libraries.current.memory || !projectRef.current || entry.orphan || !target.trim()) return;
+  // 撤销历史按任务分别留在当前页面；不写入任务备份。
+  const histories = useRef(new Map<string, EditorHistory>());
+  const [historyState, setHistoryState] = useState<EditorHistoryState>({ canUndo: false, canRedo: false, undoLabel: '', redoLabel: '' });
+  const historyOf = (id: string) => {
+    let history = histories.current.get(id);
+    if (!history) { history = new EditorHistory(); histories.current.set(id, history); }
+    return history;
+  };
+  const syncHistory = () => {
+    const history = projectRef.current ? histories.current.get(projectRef.current.id) : undefined;
+    setHistoryState({ canUndo: !!history?.canUndo, canRedo: !!history?.canRedo, undoLabel: history?.undoLabel || '', redoLabel: history?.redoLabel || '' });
+  };
+  useEffect(() => { syncHistory(); }, [project?.id]);
+  const dropHistory = (id?: string) => { if (id) histories.current.delete(id); syncHistory(); };
+  const references = useMemo(() => ({ ...dictionaries, memory: libraries.current.memory }), [dictionaries, memorySize]);
+
+  const rememberAll = (items: { entry: Entry; target: string; kind: 'manual' | 'machine' }[]) => {
+    const memory = libraries.current.memory;
+    const project = projectRef.current;
+    const accepted = items.filter(item => !item.entry.orphan && item.target.trim());
+    if (!memory || !project || !accepted.length) return;
     try {
-      libraries.current.memory.remember({ namespace: entry.namespace, key: entry.key, source: entry.source, target, kind, sourceLocale: projectRef.current.sourceLocale, targetLocale: targetLocaleOf(projectRef.current) });
+      memory.rememberAll(accepted.map(item => ({ namespace: item.entry.namespace, key: item.entry.key, source: item.entry.source, target: item.target, kind: item.kind, sourceLocale: project.sourceLocale, targetLocale: targetLocaleOf(project) })));
       setMemoryError('');
     } catch (e) { setMemoryError((e as Error).message); }
-    setMemorySize(libraries.current.memory.size);
+    setMemorySize(memory.size);
+  };
+  const remember = (entry: Entry, target: string, kind: 'manual' | 'machine') => rememberAll([{ entry, target, kind }]);
+  /** 撤销后不再有人工译文的条目，移除它留下的记忆，避免刚撤销的文字又被当作记忆提示。 */
+  const forget = (entries: Entry[]) => {
+    const memory = libraries.current.memory;
+    const project = projectRef.current;
+    if (!memory || !project || !entries.length) return;
+    try {
+      memory.forgetAll(entries.map(entry => ({ namespace: entry.namespace, key: entry.key, source: entry.source, sourceLocale: project.sourceLocale, targetLocale: targetLocaleOf(project) })));
+      setMemoryError('');
+    } catch (e) { setMemoryError((e as Error).message); }
+    setMemorySize(memory.size);
+  };
+  /** 所有编辑动作的唯一入口：记录这一步的变化，再写入任务。 */
+  const edit = (changes: EntryEdit[], label: string, typing = false) => {
+    const current = projectRef.current;
+    if (!current || !changes.length) return;
+    const recorded = captureChanges(current.entries, changes.map(change => [change.id, change.patch]));
+    if (!recorded.length) return;
+    for (const { id } of recorded) revisions.current.set(id, (revisions.current.get(id) || 0) + 1);
+    const byId = new Map(current.entries.map(entry => [entry.id, entry]));
+    rememberAll(recorded.flatMap(change => typeof change.after.manual === 'string' ? [{ entry: byId.get(change.id)!, target: change.after.manual, kind: 'manual' as const }] : []));
+    historyOf(current.id).push({ label: recorded.length > 1 ? `${label}（${recorded.length} 条）` : label, changes: recorded, typingId: typing ? recorded[0].id : undefined, at: Date.now() });
+    syncHistory();
+    commit(latest => ({ ...latest, entries: applyChanges(latest.entries, recorded, 'after') }));
+  };
+  const step = (direction: 'undo' | 'redo'): string[] => {
+    const current = projectRef.current;
+    const group = current ? histories.current.get(current.id)?.[direction]() : undefined;
+    syncHistory();
+    if (!current || !group) return [];
+    const side = direction === 'undo' ? 'before' : 'after';
+    const byId = new Map(current.entries.map(entry => [entry.id, entry]));
+    const remembered: { entry: Entry; target: string; kind: 'manual' }[] = [];
+    const forgotten: Entry[] = [];
+    for (const { id, before, after } of group.changes) {
+      revisions.current.set(id, (revisions.current.get(id) || 0) + 1);
+      const entry = byId.get(id);
+      if (!entry || entry.orphan) continue;
+      const manual = side === 'before' ? before.manual : after.manual;
+      const other = side === 'before' ? after.manual : before.manual;
+      if (typeof manual === 'string' && manual.trim()) remembered.push({ entry, target: manual, kind: 'manual' });
+      else if (typeof other === 'string' && other.trim()) forgotten.push(entry);
+    }
+    rememberAll(remembered);
+    forget(forgotten);
+    commit(latest => ({ ...latest, entries: applyChanges(latest.entries, group.changes, side) }));
+    setNotice(`${direction === 'undo' ? '已撤销' : '已重做'}：${group.label}`);
+    return group.changes.map(change => change.id);
   };
   const setDictionary = (kind: 'personal' | 'community', dictionary?: Dictionary) => {
     const next = { ...libraries.current.dictionaries, [kind]: dictionary };
@@ -214,7 +283,7 @@ export default function App() {
     let next = createProject(archive, locale, keepPrevious ? projectRef.current || undefined : undefined, targetLocale);
     if (keepPrevious && pack) next = mergePack(next, pack);
     if (!keepPrevious) setPack(undefined);
-    setMod(archive); commit(next); setPendingMod(undefined); setConfirmation(undefined); revisions.current.clear(); setQueueState('idle');
+    setMod(archive); commit(next); dropHistory(next.id); setPendingMod(undefined); setConfirmation(undefined); revisions.current.clear(); setQueueState('idle');
     setNotice(`已识别 ${archive.info.name} ${archive.info.version}，${next.entries.filter(entry => !entry.orphan).length} 条源语言。`);
   };
   const importFiles = (files: File[]) => {
@@ -244,7 +313,7 @@ export default function App() {
   };
   const applyPack = (archive: Archive) => {
     queue.current?.cancel();
-    setPack(archive); commit(current => mergePack(current, archive)); setPendingPack(undefined); setQueueState('idle');
+    setPack(archive); commit(current => mergePack(current, archive)); dropHistory(projectRef.current?.id); setPendingPack(undefined); setQueueState('idle');
     setNotice(`资源包中的${languageName(targetLocale)}已参与补缺，同名条目默认优先采用资源包译文。`);
   };
   const importPack = async (file?: File) => {
@@ -267,7 +336,7 @@ export default function App() {
     try {
       const restored = restoreProject(await file.text());
       if (projectRef.current) setPendingRestore(restored);
-      else { commit(restored); setMod(undefined); setPack(undefined); setNotice('任务数据已恢复。导出原包相关文件时，请重新选择原归档。'); }
+      else { commit(restored); dropHistory(restored.id); setMod(undefined); setPack(undefined); setNotice('任务数据已恢复。导出原包相关文件时，请重新选择原归档。'); }
     } catch (e) { setError((e as Error).message); }
     finally { if (backupInput.current) backupInput.current.value = ''; }
   };
@@ -353,7 +422,7 @@ export default function App() {
         {project.issues.length > 0 && <details className="archive-issues"><summary>{project.issues.length} 项文件识别提示 · 查看具体路径</summary>{project.issues.map((issue, i) => <p key={i}><code>{issue.path}</code><span>{issue.message}</span></p>)}</details>}
         <section className="translation-bar" data-od-id="translation-task"><div className="translation-service"><span className="service-symbol"><Sparkles size={19}/></span><div><button className="service-title" onClick={() => setModal('service')}>{providerName(config)}<ChevronRight size={14}/></button><small>{queueState === 'cooldown' ? `服务限流，等待 ${cooldownSeconds} 秒后自动继续` : queueState === 'running' ? `最多 ${config.concurrency} 个请求同时翻译，已完成内容会自动保存` : queueState === 'paused' ? '已暂停，成功结果和人工修改保持不变' : `${config.model || '请先配置模型'} · ${config.relay ? '自建中转' : '直接连接服务'}`}</small></div></div><div className="translation-actions">{translationActive ? <><button className="button small" onClick={() => translationSending ? queue.current?.pause() : queue.current?.resume()}>{translationSending ? <Pause size={14}/> : <Play size={14}/>}{translationSending ? '暂停' : '继续'}</button><button className="button small" onClick={() => { queue.current?.cancel(); setNotice('已取消剩余任务，成功结果与人工修改已保留。'); }}><Square size={12}/>取消剩余</button></> : <><button className="text-button" disabled={!project.entries.some(entry => entry.selected && entry.status === 'error')} onClick={() => prepareTranslation(project.entries.filter(entry => entry.selected && entry.status === 'error'), false)}><RotateCcw size={14}/>重试失败项</button><button className="button primary small" disabled={!activeEntries.some(entry => entry.selected && resolveValue(entry).origin === 'missing')} onClick={() => prepareTranslation(activeEntries.filter(entry => entry.selected && resolveValue(entry).origin === 'missing'))}><Sparkles size={15}/>补译选中的缺项</button></>}</div></section>
         {(translationActive || queueState === 'complete') && <div className="task-progress"><div><span style={{ width: `${stats.coverage}%` }}/></div><p><b>{stats.done} / {stats.total}</b> 条译文通过检查{stats.issues > 0 && ` · ${stats.issues} 条待处理`}{queueState === 'cooldown' && ` · 等待 ${cooldownSeconds} 秒后自动继续`}{queueState === 'paused' && ' · 已暂停'}{queueState === 'complete' && ' · 本轮结束'}</p></div>}
-        <Editor project={project} terms={glossary} onEntry={updateEntry} onBulk={updateBulk} onTranslate={entries => prepareTranslation(entries, true)} onHelp={() => setModal('help')}/>
+        <Editor project={project} terms={glossary} references={references} history={historyState} onEdit={edit} onUndo={() => step('undo')} onRedo={() => step('redo')} onTranslate={entries => prepareTranslation(entries, true)} onHelp={() => setModal('help')} onNotice={setNotice}/>
       </>}
       <ModQueuePanel ref={modQueue} project={project} config={config} terms={glossary} targetLocale={targetLocale} disabled={!!busy || translationActive || !!confirmation || !!pendingMod || !!pendingPack || !!pendingRestore || !!pendingTarget || modal !== null}
         reuse={value => applyReuse(value, libraries.current.dictionaries.personal, libraries.current.dictionaries.community, libraries.current.memory)}
@@ -375,13 +444,13 @@ export default function App() {
     {modal === 'glossary' && <GlossarySettings terms={terms} onClose={() => setModal(null)} targetLocale={targetLocale} onSave={next => { queue.current?.cancel(); setQueueState('idle'); setTerms(next); try { saveTerms(next, targetLocale); setNotice('术语表已保存，将用于之后的翻译。'); } catch (e) { setError((e as Error).message); } setModal(null); }}/>}
     {modal === 'references' && <ReferenceSettings sourceLocale={project?.sourceLocale} targetLocale={targetLocale} personal={dictionaries.personal} community={dictionaries.community} memorySize={memorySize} onDictionary={setDictionary} onExportMemory={exportMemory} onImportMemory={importMemory} onClearMemory={clearMemory} onClose={() => setModal(null)}/>}
     {modal === 'help' && <Help onClose={() => setModal(null)}/>}
-    {modal === 'export' && project && <ExportDialog project={project} mod={mod} pack={pack} onClose={() => setModal(null)} onSettings={settings => commit(current => ({ ...current, exportSettings: settings }))} onSelectValid={(ids, mode) => { const selected = new Set(ids); commit(current => ({ ...current, entries: current.entries.map(entry => (mode === 'quests' ? !!entry.ftbQuest : !entry.ftbQuest) ? { ...entry, selected: selected.has(entry.id) } : entry) })); setNotice('已选中当前导出模式下通过检查的译文，其他模式条目不会写入本次文件。'); }}/>}
+    {modal === 'export' && project && <ExportDialog project={project} mod={mod} pack={pack} onClose={() => setModal(null)} onSettings={settings => commit(current => ({ ...current, exportSettings: settings }))} onSelectValid={(ids, mode) => { const selected = new Set(ids); edit(projectRef.current!.entries.filter(entry => (mode === 'quests' ? !!entry.ftbQuest : !entry.ftbQuest)).map(entry => ({ id: entry.id, patch: { selected: selected.has(entry.id) } })), '仅选择可导出条目'); setNotice('已选中当前导出模式下通过检查的译文，其他模式条目不会写入本次文件。'); }}/>}
     {pendingMod && <Modal title={project ? '核对导入的模组' : pendingMod.ftbQuests ? '请选择任务书源语言' : '请选择源语言'} onClose={() => setPendingMod(undefined)}><div className="modal-body stack"><div className="file-confirm"><FileArchive size={28}/><div><strong>{pendingMod.info.name} · v{pendingMod.info.version}</strong><p>{pendingMod.fileName}</p><small>游戏版本声明：{pendingMod.info.minecraft}</small></div></div>{pendingMod.ftbQuests && <div className="note">SNBT 章节本身没有语言标记。请确认这些任务书文本实际使用的源语言；工具不会静默假定为英文。</div>}{project && <div className="note">当前任务：{project.name} · v{project.modInfo.version}<br/>这个文件与当前原包不完全一致，请明确选择如何使用。</div>}<label className="field">源语言<select aria-label="确认源语言" value={sourceChoice} onChange={event => setSourceChoice(event.target.value)}><option value="">请选择一种实际发现或确认的源语言</option>{pendingLocales.map(locale => <option key={locale}>{locale}</option>)}</select>{pendingMod.ftbQuests && <small>任务书没有内置语言代码；请按章节文字的实际语言选择。没有找到语言文件时也必须确认。</small>}{!pendingLocales.includes('en_us') && !pendingMod.ftbQuests && <small>没有找到 en_us，工具不会静默改用其他语言。</small>}</label>{project && <><label className="radio-line"><input type="radio" checked={reuse} onChange={() => setReuse(true)}/><span><strong>作为新版本，沿用当前译文</strong><small>对比旧原文，标记新增项和需要复核的变化。</small></span></label><label className="radio-line"><input type="radio" checked={!reuse} onChange={() => setReuse(false)}/><span><strong>开始独立的新任务</strong><small>替换当前工作台。可以先备份当前任务。</small></span></label><button className="text-button" onClick={backup}><ArrowDownToLine size={14}/>先备份当前任务</button></>}<footer className="modal-actions"><button className="button" onClick={() => setPendingMod(undefined)}>取消</button><button className="button primary" disabled={!sourceChoice} onClick={() => { try { acceptMod(pendingMod, sourceChoice, !!project && reuse); } catch (e) { setError((e as Error).message); } }}>确认使用这个模组<ArrowRight size={15}/></button></footer></div></Modal>}
-    {pendingTarget && <Modal title="切换目标语言？" onClose={() => setPendingTarget('')}><div className="modal-body stack">{pendingTarget === 'custom' && <label className="field">目标语言代码<input aria-label="自定义目标语言代码" placeholder="例如 it_it" value={customTarget} onChange={event => setCustomTarget(event.target.value.trim().toLowerCase())}/><small>使用游戏识别的语言代码；源语言与目标语言不能相同。</small></label>}<p>将改为翻译到 <strong>{languageName(nextTarget)}（{nextTarget || '请填写代码'}）</strong>，重新读取模组和资源包中对应语言的译文。</p><p className="muted">当前语言的人工修改和机器译文不会带入新语言。请先备份当前任务，之后可用备份恢复；翻译记忆按语言分别保留。</p><button className="text-button" onClick={backup}>先备份当前任务</button><footer className="modal-actions"><button className="button" onClick={() => setPendingTarget('')}>取消</button><button className="button primary" disabled={!validLocale(nextTarget) || nextTarget === project?.sourceLocale} onClick={() => { if (!mod || !project) return; queue.current?.cancel(); let next = createProject(mod, project.sourceLocale, project, nextTarget); if (pack) next = mergePack(next, pack); commit(next); setTargetChoice(nextTarget); setPendingTarget(''); setConfirmation(undefined); revisions.current.clear(); setQueueState('idle'); }}>确认切换语言</button></footer></div></Modal>}
+    {pendingTarget && <Modal title="切换目标语言？" onClose={() => setPendingTarget('')}><div className="modal-body stack">{pendingTarget === 'custom' && <label className="field">目标语言代码<input aria-label="自定义目标语言代码" placeholder="例如 it_it" value={customTarget} onChange={event => setCustomTarget(event.target.value.trim().toLowerCase())}/><small>使用游戏识别的语言代码；源语言与目标语言不能相同。</small></label>}<p>将改为翻译到 <strong>{languageName(nextTarget)}（{nextTarget || '请填写代码'}）</strong>，重新读取模组和资源包中对应语言的译文。</p><p className="muted">当前语言的人工修改和机器译文不会带入新语言。请先备份当前任务，之后可用备份恢复；翻译记忆按语言分别保留。</p><button className="text-button" onClick={backup}>先备份当前任务</button><footer className="modal-actions"><button className="button" onClick={() => setPendingTarget('')}>取消</button><button className="button primary" disabled={!validLocale(nextTarget) || nextTarget === project?.sourceLocale} onClick={() => { if (!mod || !project) return; queue.current?.cancel(); let next = createProject(mod, project.sourceLocale, project, nextTarget); if (pack) next = mergePack(next, pack); commit(next); dropHistory(next.id); setTargetChoice(nextTarget); setPendingTarget(''); setConfirmation(undefined); revisions.current.clear(); setQueueState('idle'); }}>确认切换语言</button></footer></div></Modal>}
     {pendingPack && <Modal title="确认更换资源包" onClose={() => setPendingPack(undefined)}><div className="modal-body stack"><p>当前记录的资源包：<strong>{project?.packFile?.name}</strong></p><p>本次选择：<strong>{pendingPack.fileName}</strong></p><p className="muted">该文件与原包记录不完全一致。确认后会用它重新参与补缺和合并；人工修改仍优先保留。</p><footer className="modal-actions"><button className="button" onClick={() => setPendingPack(undefined)}>取消</button><button className="button primary" onClick={() => applyPack(pendingPack)}>确认使用新资源包</button></footer></div></Modal>}
-    {pendingRestore && <Modal title="恢复这份任务备份？" onClose={() => setPendingRestore(undefined)}><div className="modal-body stack"><p>将恢复 <strong>{pendingRestore.name} · {pendingRestore.modInfo.version}</strong>，共 {pendingRestore.entries.length} 条记录。</p><p className="muted">恢复后替换当前工作台。备份不含密钥和完整 JAR / ZIP。</p><button className="text-button" onClick={backup}>先备份当前任务</button><footer className="modal-actions"><button className="button" onClick={() => setPendingRestore(undefined)}>取消</button><button className="button primary" onClick={() => { queue.current?.cancel(); commit(pendingRestore); setPendingRestore(undefined); setMod(undefined); setPack(undefined); revisions.current.clear(); setQueueState('idle'); }}>确认恢复</button></footer></div></Modal>}
+    {pendingRestore && <Modal title="恢复这份任务备份？" onClose={() => setPendingRestore(undefined)}><div className="modal-body stack"><p>将恢复 <strong>{pendingRestore.name} · {pendingRestore.modInfo.version}</strong>，共 {pendingRestore.entries.length} 条记录。</p><p className="muted">恢复后替换当前工作台。备份不含密钥和完整 JAR / ZIP。</p><button className="text-button" onClick={backup}>先备份当前任务</button><footer className="modal-actions"><button className="button" onClick={() => setPendingRestore(undefined)}>取消</button><button className="button primary" onClick={() => { queue.current?.cancel(); commit(pendingRestore); dropHistory(pendingRestore.id); setPendingRestore(undefined); setMod(undefined); setPack(undefined); revisions.current.clear(); setQueueState('idle'); }}>确认恢复</button></footer></div></Modal>}
     {confirmation && project && <TranslationConfirmation entries={confirmation.entries} replace={confirmation.replace} config={config} terms={glossary} sourceLocale={project.sourceLocale} targetLocale={targetLocale} onClose={() => setConfirmation(undefined)} onStart={startTranslation} onApply={results => { applyTrial(results); setConfirmation(undefined); setNotice('试译结果已采用，其余条目保持不变。'); }}/>}
-    {(modal === 'clear' || modal === 'cancel-task') && <Modal title={modal === 'cancel-task' ? '取消当前汉化任务？' : '清理本机任务记录？'} onClose={() => setModal(null)}><div className="modal-body stack"><p>{modal === 'cancel-task' ? '将停止当前翻译，移除当前工作台及浏览器保存的任务进度，返回导入页面。翻译服务设置、记住的密钥、术语表、词典和翻译记忆会保留。' : '清除当前浏览器保存的汉化任务和多模组队列；术语表、词典和翻译记忆会保留，可在各自设置中管理。'}原始模组、资源包和已下载的文件不受影响。</p>{project && <button className="text-button" onClick={backup}><ArrowDownToLine size={14}/>先下载任务备份</button>}{modal === 'clear' && <button className="text-button" onClick={() => modQueue.current?.backup()}><ArrowDownToLine size={14}/>备份整个队列</button>}{modal === 'clear' && <label className="check-line"><input type="checkbox" checked={clearSavedKey} onChange={event => setClearSavedKey(event.target.checked)}/>同时清除记住的密钥</label>}<footer className="modal-actions"><button className="button" onClick={() => setModal(null)}>{modal === 'cancel-task' ? '继续当前任务' : '保留记录'}</button><button className="button danger" onClick={() => { try { clearProject(); if (modal === 'clear') modQueue.current?.clear(); queue.current?.cancel(); if (modal === 'clear' && clearSavedKey) { clearKey(); setConfig(current => ({ ...current, apiKey: '', rememberKey: false })); } commit(null); setMod(undefined); setPack(undefined); revisions.current.clear(); setConfirmation(undefined); setModal(null); setSaveError(''); setError(''); setQueueState('idle'); setNotice(modal === 'cancel-task' ? '当前任务已取消，可以导入新的模组。' : '本机任务记录已清理。'); } catch { setError('无法清理浏览器存储，请检查站点权限。'); } }}>{modal === 'cancel-task' ? '确认取消任务' : '确认清理'}</button></footer></div></Modal>}
+    {(modal === 'clear' || modal === 'cancel-task') && <Modal title={modal === 'cancel-task' ? '取消当前汉化任务？' : '清理本机任务记录？'} onClose={() => setModal(null)}><div className="modal-body stack"><p>{modal === 'cancel-task' ? '将停止当前翻译，移除当前工作台及浏览器保存的任务进度，返回导入页面。翻译服务设置、记住的密钥、术语表、词典和翻译记忆会保留。' : '清除当前浏览器保存的汉化任务和多模组队列；术语表、词典和翻译记忆会保留，可在各自设置中管理。'}原始模组、资源包和已下载的文件不受影响。</p>{project && <button className="text-button" onClick={backup}><ArrowDownToLine size={14}/>先下载任务备份</button>}{modal === 'clear' && <button className="text-button" onClick={() => modQueue.current?.backup()}><ArrowDownToLine size={14}/>备份整个队列</button>}{modal === 'clear' && <label className="check-line"><input type="checkbox" checked={clearSavedKey} onChange={event => setClearSavedKey(event.target.checked)}/>同时清除记住的密钥</label>}<footer className="modal-actions"><button className="button" onClick={() => setModal(null)}>{modal === 'cancel-task' ? '继续当前任务' : '保留记录'}</button><button className="button danger" onClick={() => { try { clearProject(); if (modal === 'clear') modQueue.current?.clear(); queue.current?.cancel(); if (modal === 'clear' && clearSavedKey) { clearKey(); setConfig(current => ({ ...current, apiKey: '', rememberKey: false })); } histories.current.clear(); commit(null); setMod(undefined); setPack(undefined); revisions.current.clear(); setConfirmation(undefined); setModal(null); setSaveError(''); setError(''); setQueueState('idle'); setNotice(modal === 'cancel-task' ? '当前任务已取消，可以导入新的模组。' : '本机任务记录已清理。'); } catch { setError('无法清理浏览器存储，请检查站点权限。'); } }}>{modal === 'cancel-task' ? '确认取消任务' : '确认清理'}</button></footer></div></Modal>}
   </div>;
 }
 

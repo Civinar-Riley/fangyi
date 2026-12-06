@@ -121,6 +121,29 @@ export function lookupDictionary(dictionary: Dictionary | undefined, namespace: 
   return undefined;
 }
 
+export interface DictionaryHit { source: string; target: string; exact: boolean }
+
+/** 按原文、翻译键或译文包含关键词查找；语言与当前任务不一致时不返回。传入当前翻译键时，整句命中的词条排在前面。 */
+export function searchDictionary(dictionary: Dictionary | undefined, query: string, sourceLocale = 'en_us', targetLocale = 'zh_cn', entry?: { namespace: string; key: string }): DictionaryHit[] {
+  if (!dictionary || (dictionary.sourceLocale ?? 'en_us') !== sourceLocale || (dictionary.targetLocale ?? 'zh_cn') !== targetLocale) return [];
+  const needle = query.trim().toLowerCase();
+  const hits: DictionaryHit[] = [];
+  const seen = new Set<string>();
+  const add = (source: string, target: string, exact: boolean) => {
+    if (!target.trim() || !exact && (!needle || ![source, target].some(text => text.toLowerCase().includes(needle)))) return;
+    const id = JSON.stringify([source, target]);
+    if (seen.has(id)) return;
+    seen.add(id);
+    hits.push({ source, target, exact });
+  };
+  if (entry) for (const candidate of [`${entry.namespace}/${entry.key}`, entry.key]) {
+    if (Object.hasOwn(dictionary.byKey, candidate)) add(candidate, dictionary.byKey[candidate], true);
+  }
+  for (const [source, target] of Object.entries(dictionary.bySource)) add(source, target, source.trim().toLowerCase() === needle);
+  for (const [key, target] of Object.entries(dictionary.byKey)) add(key, target, false);
+  return hits;
+}
+
 function storedDictionary(value: unknown): Dictionary {
   if (!object(value) || typeof value.name !== 'string') throw new Error('已保存的词典缺少名称。');
   return { name: value.name, ...dictionaryLocales(value), byKey: stringMap(value.byKey, '按键词典'), bySource: stringMap(value.bySource, '按原文词典') };
