@@ -4,7 +4,7 @@ import { validLocale } from './locales';
 import { extractFtbQuestStrings, ftbQuestKey, ftbQuestPath, type FtbQuestFiles } from './ftbQuests';
 import { patchouliKey, patchouliPath, translationEntryId, type PatchouliFiles } from './patchouli';
 
-const STORAGE_KEY = 'fangyi.project.v1';
+export const LEGACY_PROJECT_KEY = 'fangyi.project.v1';
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string');
 const text = (value: unknown) => typeof value === 'string' ? value : '';
@@ -101,16 +101,9 @@ export function backupProject(project: Project): string {
   return JSON.stringify(restoreProject(JSON.stringify(project)), null, 2);
 }
 
-export function saveProject(project: Project): void {
-  try { localStorage.setItem(STORAGE_KEY, backupProject(project)); }
-  catch { throw new Error('本机自动保存失败，可能是浏览器空间不足或禁用了存储。请立即备份任务；当前页面中的修改仍然保留。'); }
-}
-
-export function loadProject(): Project | null {
+export function loadLegacyProject(): Project | null {
   let saved: string | null;
-  try { saved = localStorage.getItem(STORAGE_KEY); }
+  try { saved = localStorage.getItem(LEGACY_PROJECT_KEY); }
   catch { throw new Error('无法读取本机任务。可以继续工作，请用任务备份保存进度。'); }
   return saved ? restoreProject(saved) : null;
 }
-
-export const clearProject = () => localStorage.removeItem(STORAGE_KEY);

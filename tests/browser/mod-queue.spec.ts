@@ -16,7 +16,18 @@ async function confirm(page: Page) {
   await page.getByRole('button', { name: '确认并加入队列' }).click();
 }
 async function saved(page: Page, count: number) {
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('fangyi-mod-queue-v1') || '{"items":[]}').items.filter((item: { project?: unknown }) => item.project).length)).toBe(count);
+  await expect.poll(() => page.evaluate(() => new Promise<number>((resolve, reject) => {
+    const request = indexedDB.open('fangyi-projects');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const transaction = db.transaction('state', 'readonly');
+      const saved = transaction.objectStore('state').get('modQueue');
+      saved.onsuccess = () => resolve(JSON.parse(saved.result || '{"items":[]}').items.filter((item: { project?: unknown }) => item.project).length);
+      transaction.oncomplete = () => db.close();
+      transaction.onabort = () => { db.close(); reject(transaction.error); };
+    };
+  }))).toBe(count);
 }
 async function downloaded(page: Page, info: TestInfo, name: string, button: string) {
   const pending = page.waitForEvent('download');

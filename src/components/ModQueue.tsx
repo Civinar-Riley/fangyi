@@ -5,6 +5,7 @@ import { discoverQueueInputs, exportQueue, inspectQueueConflicts, type ModQueueI
 import { ModImportQueue } from '../services/modImportQueue';
 import { TranslationQueue, type QueueState } from '../services/queue';
 import { backupProject, restoreProject } from '../core/storage';
+import { loadQueueData, saveQueueData } from '../core/projectDatabase';
 import { resolveValue } from '../core/project';
 import { validateEntry } from '../core/validation';
 import { defaultMetadata, TARGETS } from '../core/versions';
@@ -42,7 +43,7 @@ function initialQueue() {
 
 export interface ModQueueHandle {
   addFiles(files: File[]): void;
-  clear(): void;
+  clear(): Promise<void>;
   backup(): void;
 }
 interface Props {
@@ -71,10 +72,16 @@ export const ModQueuePanel = forwardRef<ModQueueHandle, Props>(function ModQueue
   const [initial] = useState(initialQueue);
   const [items, setItems] = useState(initial.items);
   const itemsRef = useRef(items);
-  const allowSave = useRef(!initial.error);
+  const allowSave = useRef(false);
+  const [loaded, setLoaded] = useState(false);
+  const writes = useRef(Promise.resolve());
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const clearing = useRef(false);
+  const savedItems = useRef<ModQueueItem[] | null>(null);
   const callbacks = useRef(props);
   callbacks.current = props;
   const [storageError, setStorageError] = useState(initial.error);
+  const [migrationWarning, setMigrationWarning] = useState('');
   const [pending, setPending] = useState<{ inputs: QueueInput[]; target: string }>();
   const [sourceLocale, setSourceLocale] = useState('en_us');
   const [importState, setImportState] = useState('idle');
@@ -99,11 +106,10 @@ export const ModQueuePanel = forwardRef<ModQueueHandle, Props>(function ModQueue
   const reading = scanning || importState === 'running' || importState === 'paused';
   const translating = ['running', 'cooldown', 'paused'].includes(translationState);
   const active = reading || translating || !!confirmation || exporting;
-  lock.current = active || props.disabled || !!pending;
-  useEffect(() => { callbacks.current.onActivity(active || !!pending); }, [active, pending]);
+  lock.current = !loaded || active || props.disabled || !!pending;
+  useEffect(() => { callbacks.current.onActivity(!loaded || active || !!pending); }, [loaded, active, pending]);
 
   const publish = (next: ModQueueItem[]) => {
-    allowSave.current = true;
     itemsRef.current = next;
     setItems(next);
   };
@@ -117,17 +123,52 @@ export const ModQueuePanel = forwardRef<ModQueueHandle, Props>(function ModQueue
     if (item && item.project !== props.project) changeProject(item.id, props.project, false);
   }, [props.project]);
   useEffect(() => {
-    const save = () => {
-      if (!allowSave.current) return;
-      try { if (itemsRef.current.length) localStorage.setItem(storageKey, serialize(itemsRef.current)); else localStorage.removeItem(storageKey); setStorageError(''); }
-      catch { setStorageError('多模组队列保存失败，请下载整个队列备份后再刷新或离开页面。'); }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const saved = await loadQueueData();
+        const restored = saved === null ? initial.items : restore(saved);
+        if (saved === null && initial.error) throw new Error(initial.error);
+        if (saved === null && restored.length) await saveQueueData(serialize(restored));
+        let warning = '';
+        if (saved === null) {
+          try { localStorage.removeItem(storageKey); }
+          catch { warning = '队列已转存，但旧队列记录未能清理；请下载队列备份。'; }
+        } else if (initial.items.length || initial.error) warning = '已读取 IndexedDB 队列；另有旧队列记录未覆盖当前数据，可先备份旧队列再清理。';
+        if (cancelled) return;
+        itemsRef.current = restored; savedItems.current = restored; setItems(restored);
+        allowSave.current = true;
+        setStorageError(''); setMigrationWarning(warning);
+      } catch (error) {
+        if (!cancelled) setStorageError('多模组队列未能读取或转存：' + (error as Error).message + ' 当前页面的队列仍可备份。');
+      } finally { if (!cancelled) setLoaded(true); }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+  const persist = () => {
+    if (!allowSave.current || clearing.current) return Promise.resolve();
+    const snapshot = itemsRef.current;
+    const result = writes.current.then(() => saveQueueData(snapshot.length ? serialize(snapshot) : null));
+    writes.current = result.catch(() => {});
+    return result.then(() => { savedItems.current = snapshot; setStorageError(''); }).catch(error => {
+      setStorageError('多模组队列保存失败：' + (error as Error).message + ' 请下载整个队列备份后再刷新或离开页面。');
+    });
+  };
+  useEffect(() => {
+    if (!loaded) return;
+    const save = () => { void persist(); };
+    saveTimer.current = setTimeout(save, 350);
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (itemsRef.current.length && itemsRef.current !== savedItems.current) {
+        event.preventDefault(); event.returnValue = ''; save();
+      }
     };
-    const timer = setTimeout(save, 350);
     const hidden = () => { if (document.visibilityState === 'hidden') save(); };
     window.addEventListener('pagehide', save);
+    window.addEventListener('beforeunload', beforeUnload);
     document.addEventListener('visibilitychange', hidden);
-    return () => { clearTimeout(timer); window.removeEventListener('pagehide', save); document.removeEventListener('visibilitychange', hidden); };
-  }, [items]);
+    return () => { clearTimeout(saveTimer.current); window.removeEventListener('pagehide', save); window.removeEventListener('beforeunload', beforeUnload); document.removeEventListener('visibilitychange', hidden); };
+  }, [items, loaded]);
   useEffect(() => () => { runId.current++; importer.current?.cancel(); worker.current?.cancel(); }, []);
 
   const backup = () => downloadFile(serialize(itemsRef.current), '方译-多模组队列.json', 'application/json');
@@ -145,11 +186,21 @@ export const ModQueuePanel = forwardRef<ModQueueHandle, Props>(function ModQueue
   useImperativeHandle(ref, () => ({
     addFiles: files => { void addFiles(files); },
     backup,
-    clear: () => {
-      runId.current++; importer.current?.cancel(); worker.current?.cancel();
-      importer.current = undefined; importers.current.clear();
-      setPending(undefined); setConfirmation(undefined); setImportState('idle'); setTranslationState('idle');
-      localStorage.removeItem(storageKey); publish([]); setStorageError('');
+    clear: async () => {
+      clearing.current = true;
+      clearTimeout(saveTimer.current);
+      try {
+        const result = writes.current.then(() => saveQueueData(null));
+        writes.current = result.catch(() => {});
+        await result;
+        localStorage.removeItem(storageKey);
+        allowSave.current = true;
+        runId.current++; importer.current?.cancel(); worker.current?.cancel();
+        importer.current = undefined; importers.current.clear();
+        setPending(undefined); setConfirmation(undefined); setImportState('idle'); setTranslationState('idle');
+        const empty: ModQueueItem[] = [];
+        savedItems.current = empty; publish(empty); setStorageError(''); setMigrationWarning('');
+      } finally { clearing.current = false; }
     },
   }));
 
@@ -285,9 +336,9 @@ export const ModQueuePanel = forwardRef<ModQueueHandle, Props>(function ModQueue
 
   return <section className="mod-queue panel" aria-label="多模组队列">
     <div className="mod-queue-heading"><div><h2>多模组队列</h2><p className="muted small">每个包独立保存进度，按顺序处理；可以逐包校对，也可以合并资源包。</p></div><div className="mod-queue-actions">
-      <button className="button small" disabled={active || props.disabled || !!pending} onClick={() => filesInput.current?.click()}><Upload size={14}/>添加多个模组</button>
-      <button className="button small" disabled={active || props.disabled || !!pending} onClick={() => packInput.current?.click()}><FolderInput size={14}/>导入整合包 ZIP</button>
-      <button className="button small" disabled={active || props.disabled || !!pending} onClick={() => { if (directoryInput.current && 'webkitdirectory' in directoryInput.current) directoryInput.current.click(); else props.onError('当前浏览器不支持选择整个目录，请使用“添加多个模组”选择 mods 中的 JAR。'); }}><FolderInput size={14}/>选择游戏目录</button>
+      <button className="button small" disabled={!loaded || active || props.disabled || !!pending} onClick={() => filesInput.current?.click()}><Upload size={14}/>添加多个模组</button>
+      <button className="button small" disabled={!loaded || active || props.disabled || !!pending} onClick={() => packInput.current?.click()}><FolderInput size={14}/>导入整合包 ZIP</button>
+      <button className="button small" disabled={!loaded || active || props.disabled || !!pending} onClick={() => { if (directoryInput.current && 'webkitdirectory' in directoryInput.current) directoryInput.current.click(); else props.onError('当前浏览器不支持选择整个目录，请使用“添加多个模组”选择 mods 中的 JAR。'); }}><FolderInput size={14}/>选择游戏目录</button>
     </div></div>
     <input ref={filesInput} type="file" multiple accept=".jar" className="sr-only" aria-label="上传多个模组 JAR" onChange={event => { void addFiles(Array.from(event.target.files || [])); event.target.value = ''; }}/>
     <input ref={packInput} type="file" multiple accept=".zip" className="sr-only" aria-label="上传整合包 ZIP" onChange={event => { void addFiles(Array.from(event.target.files || [])); event.target.value = ''; }}/>
@@ -302,7 +353,8 @@ export const ModQueuePanel = forwardRef<ModQueueHandle, Props>(function ModQueue
         props.onNotice('队列备份已追加恢复，现有模组保持原样。');
       }).catch(error => props.onError((error as Error).message));
     }}/>
-    {storageError && <div className="warning-box" role="alert"><p>{storageError}</p><button className="button small" onClick={backup}>备份整个队列</button></div>}
+    {!loaded && <p role="status">正在读取本机队列…</p>}
+    {(storageError || migrationWarning) && <div className="warning-box" role="alert"><p>{storageError || migrationWarning}</p><button className="button small" onClick={backup}>备份整个队列</button>{initial.items.length > 0 && <button className="button small" onClick={() => downloadFile(serialize(initial.items), '方译-旧多模组队列.json', 'application/json')}>备份旧队列</button>}</div>}
     {scanning && <p role="status">正在识别所选文件和整合包内容…</p>}
     {items.length > 0 && <>
       <div className="mod-queue-toolbar"><strong>{items.length} 个包 · {items.filter(item => item.project).length} 个读取成功 · 已选择 {chosen.length} 个</strong><div className="mod-queue-actions">
@@ -315,22 +367,22 @@ export const ModQueuePanel = forwardRef<ModQueueHandle, Props>(function ModQueue
         const done = entries.filter(entry => resolveValue(entry).origin !== 'missing').length;
         const errors = entries.filter(entry => entry.status === 'error').length;
         return <article className="mod-queue-item" role="listitem" key={item.id}>
-          <input type="checkbox" aria-label={`选择模组 ${item.name}`} checked={item.selected} disabled={active || props.disabled || !!pending} onChange={event => { publish(itemsRef.current.map(current => current.id === item.id ? { ...current, selected: event.target.checked } : current)); setChoices({}); setAllowPartial(false); }}/>
+          <input type="checkbox" aria-label={`选择模组 ${item.name}`} checked={item.selected} disabled={!loaded || active || props.disabled || !!pending} onChange={event => { publish(itemsRef.current.map(current => current.id === item.id ? { ...current, selected: event.target.checked } : current)); setChoices({}); setAllowPartial(false); }}/>
           <div className="mod-queue-info"><strong>{item.name}</strong><small title={item.path}>{item.path}</small><span>{project ? `${done} / ${entries.length} 条已有译文 · ${project.sourceLocale} → ${targetLocaleOf(project)}${errors ? ` · ${errors} 条翻译失败` : ''}` : statusNames[item.status]}</span>{item.error && <p className="mod-queue-error" role="alert">{item.error}</p>}</div>
-          {project ? <button className="button small" disabled={active || props.disabled || !!pending} onClick={() => props.onOpen(project)}>{props.project?.id === project.id ? '正在校对' : '打开校对'}</button> : (item.status === 'error' || item.status === 'cancelled') && <button className="button small" disabled={active || props.disabled || !importers.current.has(item.id)} onClick={() => { const current = importers.current.get(item.id)!; importer.current = current; void current.retry(item.id).catch(error => props.onError((error as Error).message)); }}><RotateCcw size={14}/>重试读取</button>}
+          {project ? <button className="button small" disabled={!loaded || active || props.disabled || !!pending} onClick={() => props.onOpen(project)}>{props.project?.id === project.id ? '正在校对' : '打开校对'}</button> : (item.status === 'error' || item.status === 'cancelled') && <button className="button small" disabled={!loaded || active || props.disabled || !importers.current.has(item.id)} onClick={() => { const current = importers.current.get(item.id)!; importer.current = current; void current.retry(item.id).catch(error => props.onError((error as Error).message)); }}><RotateCcw size={14}/>重试读取</button>}
         </article>;
       })}</div>
-      <div className="mod-queue-toolbar"><div><strong>{translating ? `${translationState === 'paused' ? '已暂停' : translationState === 'cooldown' ? '限流等待后继续' : '正在翻译'} · ${currentName}` : translationState === 'complete' ? '本轮队列补译已结束' : '连续补译所选模组'}</strong><p className="muted small">沿用词典与翻译记忆，发送前确认范围；人工修改优先保留。</p></div><div className="mod-queue-actions">{translating ? <><button className="button small" onClick={() => translationState === 'paused' ? worker.current?.resume() : worker.current?.pause()}>{translationState === 'paused' ? <Play size={14}/> : <Pause size={14}/>}{translationState === 'paused' ? '继续队列翻译' : '暂停队列翻译'}</button><button className="button small" onClick={() => { runId.current++; worker.current?.cancel(); setTranslationState('cancelled'); setCurrentName(''); }}><Square size={12}/>取消队列剩余翻译</button></> : <><button className="text-button" disabled={active || props.disabled || !!pending} onClick={() => prepareTranslation(true)}>重试队列失败项</button><button className="button primary small" disabled={active || props.disabled || !!pending || !ready.length} onClick={() => prepareTranslation()}><Sparkles size={14}/>补译队列缺项</button></>}</div></div>
+      <div className="mod-queue-toolbar"><div><strong>{translating ? `${translationState === 'paused' ? '已暂停' : translationState === 'cooldown' ? '限流等待后继续' : '正在翻译'} · ${currentName}` : translationState === 'complete' ? '本轮队列补译已结束' : '连续补译所选模组'}</strong><p className="muted small">沿用词典与翻译记忆，发送前确认范围；人工修改优先保留。</p></div><div className="mod-queue-actions">{translating ? <><button className="button small" onClick={() => translationState === 'paused' ? worker.current?.resume() : worker.current?.pause()}>{translationState === 'paused' ? <Play size={14}/> : <Pause size={14}/>}{translationState === 'paused' ? '继续队列翻译' : '暂停队列翻译'}</button><button className="button small" onClick={() => { runId.current++; worker.current?.cancel(); setTranslationState('cancelled'); setCurrentName(''); }}><Square size={12}/>取消队列剩余翻译</button></> : <><button className="text-button" disabled={!loaded || active || props.disabled || !!pending} onClick={() => prepareTranslation(true)}>重试队列失败项</button><button className="button primary small" disabled={!loaded || active || props.disabled || !!pending || !ready.length} onClick={() => prepareTranslation()}><Sparkles size={14}/>补译队列缺项</button></>}</div></div>
       <details className="mod-queue-export"><summary>队列导出 · 合并资源包或分别打包</summary><div className="stack">
         <label className="field">导出方式<select aria-label="队列导出方式" value={mode} onChange={event => { setMode(event.target.value as typeof mode); setChoices({}); setAllowPartial(false); }}><option value="combined">合并为一个资源包</option><option value="separate">各包单独导出并打包 ZIP</option></select></label>
         <label className="field">游戏版本<select aria-label="队列资源包游戏版本" value={target} onChange={event => setTarget(event.target.value)}>{TARGETS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
         <p className="muted small">本次选择 {ready.length} 个已读取包；{missing} 条缺译，{invalid} 条检查未通过。分包 ZIP 内的任务书为独立配置 ZIP，使用前请备份游戏章节。</p>
         {partial && <label className="check-line"><input type="checkbox" checked={allowPartial} onChange={event => setAllowPartial(event.target.checked)}/>我确认仅导出通过检查的已有译文；未读取、缺译和检查失败的条目不包含在内{mode === 'combined' && quests > 0 ? '，任务书章节另用分包导出' : ''}。</label>}
         {conflicts.length > 0 && <div className="warning-box"><strong>{conflicts.length} 处输出冲突，请选择采用哪个模组</strong>{conflicts.map(conflict => <label className="field" key={conflict.id}><span className="mono">{conflict.path}</span><small>{conflict.description}</small><select aria-label={`冲突来源 ${conflict.path}`} value={choices[conflict.id] || ''} onChange={event => setChoices(current => ({ ...current, [conflict.id]: event.target.value }))}><option value="">请选择来源</option>{conflict.choices.map(choice => <option key={choice.itemId} value={choice.itemId}>{choice.name}</option>)}</select></label>)}</div>}
-        <button className="button primary" disabled={active || props.disabled || !!pending || !ready.length || partial && !allowPartial || conflicts.some(conflict => !choices[conflict.id])} onClick={() => void exportFiles()}><ArrowDownToLine size={16}/>{exporting ? '正在导出…' : '下载队列汉化文件'}</button>
+        <button className="button primary" disabled={!loaded || active || props.disabled || !!pending || !ready.length || partial && !allowPartial || conflicts.some(conflict => !choices[conflict.id])} onClick={() => void exportFiles()}><ArrowDownToLine size={16}/>{exporting ? '正在导出…' : '下载队列汉化文件'}</button>
       </div></details>
     </>}
-    <div className="mod-queue-footnote"><span>目录只读取所选实例的 mods、KubeJS 语言和任务书章节；ZIP 清单依赖不会联网下载。</span><button className="text-button" disabled={active || props.disabled || !!pending} onClick={() => backupInput.current?.click()}>恢复队列备份</button></div>
+    <div className="mod-queue-footnote"><span>目录只读取所选实例的 mods、KubeJS 语言和任务书章节；ZIP 清单依赖不会联网下载。</span><button className="text-button" disabled={!loaded || active || props.disabled || !!pending} onClick={() => backupInput.current?.click()}>恢复队列备份</button></div>
     {pending && <Modal title="确认多模组导入" onClose={() => setPending(undefined)}><div className="modal-body stack"><p>将追加 {pending.inputs.length} 个包；当前工作台和队列结果会保留。每个包按顺序读取，单个失败后继续其他包。</p><label className="field">本批源语言<input aria-label="确认队列源语言" value={sourceLocale} onChange={event => setSourceLocale(event.target.value.trim().toLowerCase())}/><small>通常为 en_us。任务书没有语言标记，请按实际文字确认；没有该源语言的模组会单独提示失败。</small></label><p>目标语言：{pending.target}</p><details><summary>查看将读取的文件</summary>{pending.inputs.map((input, index) => <p className="mono small" key={index}>{input.path}</p>)}</details><footer className="modal-actions"><button className="button" onClick={() => setPending(undefined)}>取消</button><button className="button primary" disabled={!/^[a-z]{2,3}_[a-z0-9]{2,8}$/.test(sourceLocale) || sourceLocale === pending.target} onClick={startImport}>确认并加入队列</button></footer></div></Modal>}
     {confirmation && <TranslationConfirmation entries={confirmation.entries} replace={false} config={confirmation.config} terms={confirmation.terms} sourceLocale={confirmation.sourceLocale} targetLocale={confirmation.targetLocale} onClose={() => setConfirmation(undefined)} onStart={(entries, results) => { void startTranslation(confirmation, entries, results); }} onApply={results => { applyResults(confirmation, results); setConfirmation(undefined); }}/>}
   </section>;

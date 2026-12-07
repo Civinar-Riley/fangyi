@@ -223,6 +223,7 @@ test('快捷键：方向键切换条目、Ctrl+F、Ctrl+H，连续输入合并�
   await expect(undo(page)).toBeEnabled();
   await undo(page).click();
   await expect(value(page)).toHaveValue('');
+  await expect(page.locator('.save-status')).toContainText('已保存');
   await page.reload();
   await expect(page.getByRole('button', { name: 'three', exact: true })).toBeVisible();
   await expect(undo(page)).toBeDisabled();

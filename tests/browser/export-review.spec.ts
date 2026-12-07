@@ -176,6 +176,7 @@ test('CFPA 布局按社区仓库目录打包并附原语言文件，设置刷新
   await expect(exportDialog(page).getByRole('button', { name: /^CFPA 社区布局/ })).toHaveClass(/chosen/);
   await expect(slug).toHaveValue('example-mod');
   await expect(version).toHaveValue('1.21');
+  await expect(page.locator('.save-status')).toContainText('已保存');
   await page.reload();
   await page.getByRole('button', { name: '导出汉化文件', exact: true }).click();
   await expect(exportDialog(page).getByRole('button', { name: /^CFPA 社区布局/ })).toHaveClass(/chosen/);
